@@ -51,10 +51,10 @@ def region(name):
     if name.startswith(('finger', 'metacarpal')): return 'hand'
     return 'skin'
 # bulk: how much thicker than the sculpt each part is made (arms, legs, torso width, torso depth, hands and feet)
-BULK = {'ace': (1.32, 1.26, 1.14, 1.16, 1.3), 'jab': (1.24, 1.2, 1.1, 1.12, 1.28), 'coach': (1.5, 1.36, 1.22, 1.25, 1.35), 'tank': (1.85, 1.65, 1.42, 1.5, 1.6)}
+BULK = {'ace': (1.5, 1.38, 1.18, 1.2, 1.35), 'jab': (1.4, 1.3, 1.13, 1.15, 1.32), 'coach': (1.5, 1.36, 1.22, 1.25, 1.35), 'tank': (1.85, 1.65, 1.42, 1.5, 1.6)}
 # head: overall size, extra height, how much wider the top is than the jaw, colour of the back of the head, source picture and crop
-HEAD = {'ace': (1.95, 1.2, 1.5, '#1c120a', 'logo-full.png', (0, 75, 402, 455)), 'jab': (1.9, 1.0, 1.12, '#17130f', 'boss-miss.png', (62, 0, 193, 112)),
-        'tank': (1.85, 1.3, 1.0, '#f1f1ee', 'boss-hard.png', (70, 0, 390, 455)), 'coach': (1.95, 1.25, 1.45, '#6a4636', 'coach.png', (95, 0, 305, 255))}
+HEAD = {'ace': (2.15, 1.2, 1.5, '#1c120a', 'logo-full.png', (0, 75, 402, 455)), 'jab': (2.15, 1.0, 1.12, '#17130f', 'boss-miss.png', (62, 0, 193, 112)),
+        'tank': (2.0, 1.3, 1.0, '#f1f1ee', 'boss-hard.png', (70, 0, 390, 455)), 'coach': (2.1, 1.25, 1.45, '#6a4636', 'coach.png', (95, 0, 305, 255))}
 ASSETS = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'app', 'assets')
 def face_texture(ch):
     """the app character's face, with its colours spread into the transparent corners so the head has no holes"""
@@ -69,7 +69,9 @@ def face_texture(ch):
         for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             acc += np.roll(rgb * m[..., None], (dy, dx), (0, 1)); cnt += np.roll(m[..., None].astype(float), (dy, dx), (0, 1))
         grow = (~m) & (cnt[..., 0] > 0); rgb[grow] = (acc / np.maximum(cnt, 1))[grow]; al[grow] = 1
-    Image.fromarray(rgb.astype('uint8')).save(os.path.join(OUT, ch + '_face.png'))
+    from PIL import ImageEnhance
+    face = ImageEnhance.Contrast(Image.fromarray(rgb.astype('uint8'))).enhance(1.3)          # fewer, bolder tones so the face survives being shrunk to a few pixels
+    face.quantize(colors=10, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).convert('RGB').save(os.path.join(OUT, ch + '_face.png'))
 REG = ['skin', 'top', 'pants', 'shoe', 'wrap', 'hand', 'head', 'belt']
 
 MALE = {M+'caucasian-male-young': 1/3, M+'asian-male-young': 1/3, M+'african-male-young': 1/3}   # the adult male body the muscle targets build on
@@ -133,6 +135,19 @@ for ch, recipe in BUILDS.items():
         v = V[vi]; t = np.clip((v[1] - y0) / (y1 - y0), 0, 1); wdt = S * (1 + (bulge - 1) * t * t)
         nv = np.array([v[0] * wdt, hc[1] + (v[1] - hc[1]) * S * sy, hc[2] + (v[2] - hc[2]) * wdt * (1 - .12 * (bulge - 1) * t)]); V[vi] = v + (nv - v) * hw[vi]
     hb = (V[hv, 0].min(), V[hv, 0].max(), V[hv, 1].min(), V[hv, 1].max())
+    # ---- cloth: trousers hang loose and bunch into folds at the knee and ankle; the top creases at the waist ----
+    for vi in range(nV):
+        if not W[vi]: continue
+        tot = sum(w for w, _ in W[vi]); v = V[vi]; d = np.zeros(3)
+        for w, bi in W[vi]:
+            n = order[bi]
+            if not n.startswith(('upperleg', 'lowerleg', 'spine05', 'spine04')): continue
+            h, t = BH[n]; ax = t - h; L = np.linalg.norm(ax); ax /= L; u = np.clip(np.dot(v - h, ax) / L, 0, 1); r = (v - h) - ax * np.dot(v - h, ax); rn = np.linalg.norm(r) + 1e-6
+            if n.startswith('upperleg'): loose, fold = .10 + .10 * u, .09 * math.exp(-((u - .92) / .12) ** 2) * math.sin(u * 46)
+            elif n.startswith('lowerleg'): loose, fold = .20 + .16 * u, .11 * (math.exp(-((u - .08) / .12) ** 2) + math.exp(-((u - .9) / .1) ** 2)) * math.sin(u * 52)
+            else: loose, fold = .0, .07 * math.sin(u * 30)
+            d += (r / rn) * (loose + fold) * w / tot
+        V[vi] = v + d
     faces = [f for g, f in FACES if not g.startswith(('helper', 'joint'))]
     used = sorted({v for f in faces for v in f}); remap = {v: i for i, v in enumerate(used)}
     si, sw, reg = [], [], []

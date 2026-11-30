@@ -1,23 +1,14 @@
 const F=require('/home/claude/margin-reader-desktop/app/fighter.js');const {U,D,L,R,LP,HP,LK,HK,MP,MK}=F;let fail=0;const ok=(n,c,x)=>{console.log((c?'PASS ':'FAIL ')+n+(x!==undefined?'  '+JSON.stringify(x):''));if(!c)fail++};
 const mk=(o)=>{const G=F.newGame(Object.assign({p1:{ch:'ace',sa:0,pal:0},p2:{ch:'ace',sa:0,pal:0},training:true},o||{}));G.phase='fight';return G};const place=(G,d)=>{G.p[0].x=300-d/2;G.p[1].x=300+d/2};
-{const G=mk({quiz:true});place(G,200);G.p[0].meter=110;G.p[0].cmd={t:'super'};F.step(G,[0,0]);ok('Super with a full bar opens a question, meter not yet spent',!!G.quiz&&G.p[0].meter===110,{q:G.quiz&&G.quiz.q});
- const live=G.p[1].live,tm=G.timer;for(let i=0;i<100;i++)F.step(G,[0,HP]);ok('the fight is frozen while the question is up',G.p[1].live===live&&G.p[1].st==='idle');ok('4 choices, one correct',G.quiz.choices.length===4&&G.quiz.correct>=0);
- const r=F.answerQuiz(G,G.quiz.correct);F.step(G,[0,0]);ok('right answer: Super Art comes out and the bar is spent',r&&G.p[0].st==='attack'&&G.p[0].mv.sup&&G.p[0].meter===0)}
-{const G=mk({quiz:true});place(G,200);G.p[0].meter=110;G.p[0].cmd={t:'super'};F.step(G,[0,0]);const w=(G.quiz.correct+1)%4;F.answerQuiz(G,w);ok('wrong answer: Brain Freeze, bar spent',G.p[0].st==='freeze'&&G.p[0].meter===0);
- let n=0;while(G.p[0].st==='freeze'&&n<200){F.step(G,[HP,0]);n++}ok('Brain Freeze lasts 70 frames and cannot act',n===70,{n});
- const G2=mk({quiz:true});place(G2,40);G2.p[0].meter=110;G2.p[0].cmd={t:'super'};F.step(G2,[0,0]);F.answerQuiz(G2,-1);const hp=G2.p[0].hp;for(let i=0;i<30;i++)F.step(G2,[L,i===2?HP:0]);ok('a frozen fighter cannot block: the punish lands',G2.p[0].hp<hp)}
-{const G=mk({quiz:true});place(G,200);G.p[0].meter=110;G.p[0].cmd={t:'super'};let n=0;F.step(G,[0,0]);while(G.quiz&&n<1000){F.step(G,[0,0]);n++}ok('no answer in 6 seconds: Brain Freeze',n===360&&G.p[0].st==='freeze',{n})}
-{const G=mk({quiz:true,training:false,p2:{ch:'jab',sa:0,pal:0,cpu:8}});G.phase='fight';place(G,200);G.p[1].meter=999;G.p[1].cmd={t:'super'};F.step(G,[0,0]);let n=0;while(G.quiz&&n<200){F.step(G,[0,0]);n++}ok('a computer fighter answers by itself',n>30&&n<80&&G.lastQuiz&&G.lastQuiz.id===1,{n,ok:G.lastQuiz.ok})}
-{const G=mk({quiz:true,questions:[{q:'Capital of France',answer:'Paris',wrong:['Rome','Madrid']}]});G.p[0].meter=110;G.p[0].cmd={t:'super'};F.step(G,[0,0]);ok('custom question list is used',G.quiz.q==='Capital of France'&&G.quiz.choices.length===3&&G.quiz.choices[G.quiz.correct]==='Paris')}
 // input buffer: a second jab pressed 4 frames before the first recovers comes out on the first free frame
 {const jm=F.CHARS.ace.moves.sLP,T=jm.su+jm.ac+jm.re+1;const t=(early)=>{const G=mk();place(G,200);let second=-1;for(let i=0;i<40;i++){F.step(G,[i===0||i===T-early?LP:0,0]);if(second<0&&i>5&&G.p[0].st==='attack'&&G.p[0].f===1)second=i}return second};
  ok('button pressed 4 frames early is buffered',t(4)===T+2,{at:t(4)});ok('button pressed 8 frames early is dropped',t(8)===-1,{at:t(8)})}
 // buffered parry: forward tapped 3 frames before recovery ends still opens the parry window
 {const G=mk();place(G,200);for(let i=0;i<13;i++)F.step(G,[i===0?LP:i===11?R:0,0]);for(let k=0;k<3;k++)F.step(G,[0,0]);ok('parry tap just before recovery ends is buffered',G.p[0].pHi>0,{pHi:G.p[0].pHi,st:G.p[0].st})}
 // hitstop and cancels
-{const hs=(b)=>{const G=mk();place(G,40);let m=0;for(let i=0;i<30;i++){F.step(G,[i===0?b:0,0]);m=Math.max(m,G.hitstop)}return m};ok('hitstop: light 4 frames, heavy 6',hs(LP)===4&&hs(HP)===6,{l:hs(LP),h:hs(HP)});
+{const hs=(b)=>{const G=mk();place(G,40);let m=0;for(let i=0;i<30;i++){F.step(G,[i===0?b:0,0]);m=Math.max(m,G.hitstop)}return m};ok('hitstop: light 6 frames, heavy 12',hs(LP)===6&&hs(HP)===12,{l:hs(LP),h:hs(HP)});
  for(const [nm,b] of [['sHK',HK],['sLK',LK],['cLK',D|LK]]){const G=mk();place(G,nm==='sLK'?30:44);let did=0,proj=0;for(let i=0;i<70;i++){const a=G.p[0];if(a.st==='attack'&&a.connected&&!did){a.cmd={t:'spec',k:'qcfP',ex:false};did=1}F.step(G,[i===0?b:0,R|D*(nm==='cLK')]);if(G.proj.length)proj=1}ok(nm+' cancels into a special on block',did===1&&proj===1&&G.p[1].hp>=G.p[1].c.hp-20,{did,proj})}
- const G=mk({quiz:false});place(G,40);G.p[0].meter=110;let sup=0;for(let i=0;i<60;i++){const a=G.p[0];if(a.st==='attack'&&a.connected&&a.mvName==='sHP'&&!sup){a.cmd={t:'super'}}F.step(G,[i===0?HP:0,0]);if(a.mv&&a.mv.sup)sup=1}ok('normal cancels into a Super Art on hit',sup===1)}
+ const G=mk();place(G,30);G.p[0].meter=999;let sup=0;for(let i=0;i<60;i++){const a=G.p[0];if(a.st==='attack'&&a.connected&&(a.mvName==='clHP'||a.mvName==='sHP')&&!sup){a.cmd={t:'super'}}F.step(G,[i===0?HP:0,0]);if(a.mv&&a.mv.sup)sup=1}ok('normal cancels into a Super Art on hit',sup===1)}
 ok('every fighter has themed move names',Object.values(F.CHARS).every(c=>c.title&&c.names.qcfP&&c.names.dpP&&c.names.qcbK));
 ok('sprite config covers every pose used by a move',Object.values(F.CHARS).every(c=>Object.values(c.moves).every(m=>F.SPRITE_ANIMS[m.pose])));
 console.log(fail?fail+' FAILED':'ALL PASSED');
@@ -32,7 +23,7 @@ console.log(fail?fail+' FAILED':'ALL PASSED');
  {const G=mk({p1:{ch:'tank',sa:0,pal:0},p2:{ch:'ace',sa:0,pal:0},training:true});place(G,58);let nm='',hp=G.p[1].hp;for(let i=0;i<90;i++){const a=G.p[0];F.step(G,[i<3?U|R:(a.air&&a.vy<1&&!nm?D|HP:0),0]);if(a.st==='attack')nm=a.mvLabel}ok('Stumper down + heavy punch in the air is the body splash',nm==='Cannonball'&&G.p[1].hp<hp,{nm,dmg:hp-G.p[1].hp})}
  {const G=mk({p1:{ch:'coach',sa:0,pal:0},p2:{ch:'ace',sa:0,pal:0},training:true});place(G,36);let air=0;for(let i=0;i<50;i++){F.step(G,[i<2?D|HP:0,0]);if(G.p[1].st==='airhit')air=1}ok('Tutor crouching heavy punch launches',air===1)}
  {const G=mk();place(G,200);let nm='';for(let i=0;i<30;i++){F.step(G,[i<2?MP|MK:0,0]);if(G.p[0].st==='attack')nm=G.p[0].mvName}ok('medium punch + medium kick is the leap attack',nm==='Leap attack')}
- {const G=mk();place(G,200);G.p[0].meter=200;const seq=[D,D|R,R,R|LP|MP];let ex=0;for(let i=0;i<30;i++){F.step(G,[seq[Math.min(i>>1,3)]&(i>8?0:~0),0]);if(G.p[0].ex)ex=1}ok('light + medium punch gives the EX special',ex===1)}
+ {const G=mk();place(G,200);G.p[0].meter=200;const m0=G.p[0].meter;const seq=[D,D|R,R,R|LP|MP];let ex=0;for(let i=0;i<30;i++){F.step(G,[seq[Math.min(i>>1,3)]&(i>8?0:~0),0]);if(G.p[0].ex)ex=1}ok('light + medium punch gives the EX special, for 40 meter',ex===1&&m0-G.p[0].meter>=38&&m0-G.p[0].meter<=48,{spent:m0-G.p[0].meter})}
  const big=F.CHARS.tank.body,mid=F.CHARS.coach.body;ok('builds: Stumper is 37% taller than Boss, Tutor 11%',big.h===1.37&&mid.h===1.11&&F.CHARS.ace.body.h===1);
  let done=0;for(const a of Object.keys(F.CHARS))for(const b of Object.keys(F.CHARS)){const r=F.simulate({a,b,la:6,lb:6,sa2:1});if(r&&(r.over||r.G.p.every(f=>isFinite(f.hp)&&isFinite(f.x))))done++}ok('all 16 computer-vs-computer pairings run cleanly',done===16,{done})}
 console.log(fail?fail+' FAILED':'ALL PASSED');

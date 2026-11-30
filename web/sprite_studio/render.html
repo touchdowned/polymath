@@ -9,23 +9,25 @@
 import * as THREE from './node_modules/three/build/three.module.js';
 const SS=4,F=window.PMFight,RAD=Math.PI/180,YAW=48*RAD;
 const hex=h=>new THREE.Color(h);
-const ramp=new THREE.DataTexture(new Uint8Array([70,70,70,255, 128,128,128,255, 190,190,190,255, 255,255,255,255]),4,1,THREE.RGBAFormat);ramp.minFilter=ramp.magFilter=THREE.NearestFilter;ramp.needsUpdate=true;
+const ramp=new THREE.DataTexture(new Uint8Array([80,80,80,255, 170,170,170,255, 255,255,255,255]),3,1,THREE.RGBAFormat);ramp.minFilter=ramp.magFilter=THREE.NearestFilter;ramp.needsUpdate=true;
 const ramp2=new THREE.DataTexture(new Uint8Array([150,150,150,255, 205,205,205,255, 255,255,255,255, 255,255,255,255]),4,1,THREE.RGBAFormat);ramp2.minFilter=ramp2.magFilter=THREE.NearestFilter;ramp2.needsUpdate=true;   // the face is lit more gently so its own drawing stays readable
 const BODIES={};
 async function body(ch){if(BODIES[ch])return BODIES[ch];const d=await (await fetch('out/'+ch+'_body.json')).json(),g=new THREE.BufferGeometry(),n=d.verts.length/3;
-  const pos=new Float32Array(d.verts);g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setIndex(d.tris.concat(d.faceTris));g.addGroup(0,d.tris.length,0);g.addGroup(d.tris.length,d.faceTris.length,1);g.setAttribute('uv',new THREE.Float32BufferAttribute(d.uv,2));g.computeVertexNormals();
+  const pos=new Float32Array(d.verts);g.setAttribute('position',new THREE.BufferAttribute(pos,3));/* one flat-coloured material per region (skin, top, pants...), so colour borders are hard edges, not blends */
+  const NR=d.regions.length,byR=Array.from({length:NR},()=>[]);for(let t=0;t<d.tris.length;t+=3){const a=d.region[d.tris[t]],b=d.region[d.tris[t+1]],c2=d.region[d.tris[t+2]],r=a===b||a===c2?a:b===c2?b:a;byR[r].push(d.tris[t],d.tris[t+1],d.tris[t+2])}
+  let all=[],off=0;byR.forEach((l,r)=>{g.addGroup(off,l.length,r);off+=l.length;all=all.concat(l)});g.addGroup(off,d.faceTris.length,NR);g.setIndex(all.concat(d.faceTris));g.setAttribute('uv',new THREE.Float32BufferAttribute(d.uv,2));g.computeVertexNormals();
   /* clothes sit a little off the skin */
   const puff=[0,.07,.13,.2,.1,.02,0,.2],nor=g.attributes.normal.array;for(let i=0;i<n;i++){const k=puff[d.region[i]];pos[i*3]+=nor[i*3]*k;pos[i*3+1]+=nor[i*3+1]*k;pos[i*3+2]+=nor[i*3+2]*k}g.computeVertexNormals();
   g.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(d.skinIndex,4));g.setAttribute('skinWeight',new THREE.Float32BufferAttribute(d.skinWeight,4));g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(n*3),3));
   const bones=d.bones.map(b=>{const o=new THREE.Bone();o.name=b.name;return o}),H=d.bones.map(b=>new THREE.Vector3(...b.head)),idx={};d.bones.forEach((b,i)=>{idx[b.name]=i;const p=b.parent;bones[i].position.copy(p<0?H[i]:H[i].clone().sub(H[p]));if(p>=0)bones[p].add(bones[i])});
   const tex=await new THREE.TextureLoader().loadAsync('out/'+ch+'_face.png');tex.colorSpace=THREE.SRGBColorSpace;tex.magFilter=THREE.NearestFilter;
-  const mat=new THREE.MeshToonMaterial({vertexColors:true,gradientMap:ramp}),faceMat=new THREE.MeshToonMaterial({map:tex,gradientMap:ramp2}),mesh=new THREE.SkinnedMesh(g,[mat,faceMat]);bones[idx.root].updateMatrixWorld(true);const skel=new THREE.Skeleton(bones);   // bones must know where they are before the skeleton records the rest pose
+  const mats=d.regions.map(()=>new THREE.MeshToonMaterial({gradientMap:ramp})),faceMat=new THREE.MeshToonMaterial({map:tex,gradientMap:ramp2}),mesh=new THREE.SkinnedMesh(g,mats.concat([faceMat]));bones[idx.root].updateMatrixWorld(true);const skel=new THREE.Skeleton(bones);   // bones must know where they are before the skeleton records the rest pose
   const holder=new THREE.Group(),pivot=new THREE.Group();pivot.add(bones[idx.root]);pivot.add(mesh);holder.add(pivot);mesh.bind(skel);mesh.frustumCulled=false;
   /* outline: the same body, pushed out along its normals and drawn inside-out in near-black */
   const om=new THREE.MeshBasicMaterial({color:0x14110f,side:THREE.BackSide});om.onBeforeCompile=s=>{s.uniforms.uT={value:.11};om.userData.s=s;s.vertexShader='uniform float uT;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed+=normalize(objectNormal)*uT;')};
-  const hull=new THREE.SkinnedMesh(g,om);hull.bind(skel,mesh.bindMatrix);hull.frustumCulled=false;pivot.add(hull);
+  const hull=new THREE.SkinnedMesh(g,d.regions.map(()=>om).concat([om]));hull.bind(skel,mesh.bindMatrix);hull.frustumCulled=false;pivot.add(hull);
   const hd=n=>H[idx[n]],dir=(a,b)=>hd(b).clone().sub(hd(a)).normalize(),len=(a,b)=>hd(b).distanceTo(hd(a));
-  const B={d,g,mesh,hull,om,holder,pivot,bones,idx,H,limb:{}};
+  const B={d,g,mesh,mats,hull,om,holder,pivot,bones,idx,H,limb:{}};
   for(const s of ['L','R']){B.limb[s]={ua:dir('upperarm01.'+s,'lowerarm01.'+s),la:dir('lowerarm01.'+s,'wrist.'+s),ul:dir('upperleg01.'+s,'lowerleg01.'+s),ll:dir('lowerleg01.'+s,'foot.'+s)}}
   const sole=Math.min(...Array.from({length:n},(_,i)=>pos[i*3+1]));B.ankleH=hd('foot.R').y-sole;B.toeH=new THREE.Vector3(...d.bones[idx['toe1-1.R']].tail).y-sole;B.legLen=len('upperleg01.R','lowerleg01.R')+len('lowerleg01.R','foot.R')+B.ankleH;
   B.hip=hd('upperleg01.R').clone().add(hd('upperleg01.L')).multiplyScalar(.5);
@@ -33,14 +35,17 @@ async function body(ch){if(BODIES[ch])return BODIES[ch];const d=await (await fet
   B.curl={};for(const s of ['L','R']){const across=hd('finger5-1.'+s).clone().sub(hd('finger2-1.'+s)).normalize(),fd=dir('finger3-1.'+s,'finger3-2.'+s),inward=new THREE.Vector3(s==='R'?1:-1,0,-.3).normalize();
     const t=fd.clone().applyAxisAngle(across,.8).dot(inward)>fd.clone().applyAxisAngle(across,-.8).dot(inward)?1:-1;B.curl[s]={axis:across,sign:t}}
   return BODIES[ch]=B}
-function paint(B,c,palI){const p=c.pal[palI]||c.pal[0],cols=[p[0],p[1],p[2],p[3],p[3],p[0],B.d.headBack,p[3]].map(hex),a=B.g.attributes.color;for(let i=0;i<B.d.region.length;i++){const k=cols[B.d.region[i]];a.setXYZ(i,k.r,k.g,k.b)}a.needsUpdate=true}
+function paint(B,c,palI){const p=c.pal[palI]||c.pal[0],cols=[p[0],p[1],p[2],p[3],p[3],p[0],B.d.headBack,p[3]].map(hex);B.mats.forEach((m,i)=>m.color.copy(cols[i]))}
 /* put the body into one of the game's poses. The game's angles are measured from straight down, positive = forward. */
 function pose(B,c,p,mode){const Z=F.ASSETS.zoom||1,s=c.body.h*Z,k=(42*s)/B.legLen,q=new THREE.Quaternion(),X=new THREE.Vector3(1,0,0),bn=n=>B.bones[B.idx[n]];
   B.bones.forEach(b=>b.quaternion.identity());const W={};   // W: each posed bone's turn in body space
   const wq=b=>{let r=new THREE.Quaternion(),o=b;const ch=[];while(o&&o.isBone){ch.push(o);o=o.parent}for(let i=ch.length-1;i>=0;i--)r.multiply(ch[i].quaternion);return r};
   const setW=(name,Q)=>{const b=bn(name),pw=b.parent&&b.parent.isBone?wq(b.parent):new THREE.Quaternion();b.quaternion.copy(pw.invert().multiply(Q))};
   const lean=p.lean*RAD;bn('spine05').quaternion.setFromAxisAngle(X,lean*.45);bn('spine03').quaternion.setFromAxisAngle(X,lean*.3);bn('spine01').quaternion.setFromAxisAngle(X,lean*.25);bn('root').quaternion.setFromAxisAngle(X,lean*.08);
-  bn('neck01').quaternion.setFromAxisAngle(X,p.head*RAD*.4);bn('head').quaternion.setFromAxisAngle(new THREE.Vector3(0,1,0),-30*RAD).multiply(new THREE.Quaternion().setFromAxisAngle(X,p.head*RAD*.6-lean*.35));   // the head turns toward the viewer and stays more upright than the body
+  /* the body turns into its strikes: whichever arm reaches further forward pulls that shoulder round, the hips follow part of the way, and the head stays on the target */
+  const Yv=new THREE.Vector3(0,1,0),reach=a=>Math.sin(a[0]*RAD)+Math.sin((a[0]+a[1])*RAD),kreach=a=>Math.max(0,Math.sin(a[0]*RAD)),tw=Math.max(-.6,Math.min(.6,(reach(p.aB)-reach(p.aF))*.3+(kreach(p.lB)-kreach(p.lF))*.35)),yq=a=>new THREE.Quaternion().setFromAxisAngle(Yv,a);
+  bn('root').quaternion.premultiply(yq(-tw*.3));bn('spine03').quaternion.premultiply(yq(-tw*.35));bn('spine01').quaternion.premultiply(yq(-tw*.35));
+  bn('neck01').quaternion.setFromAxisAngle(X,p.head*RAD*.4);bn('head').quaternion.setFromAxisAngle(Yv,-30*RAD+tw*.9).multiply(new THREE.Quaternion().setFromAxisAngle(X,p.head*RAD*.6-lean*.35));   // the head turns toward the viewer and stays more upright than the body
   const vec=(a,lat)=>new THREE.Vector3(lat,-Math.cos(a*RAD),Math.sin(a*RAD)).normalize();
   const chain=(s,up,lo,a0,a1,bu,bl,lat0,lat1)=>{const sd=s==='R'?-1:1,d0=vec(a0,sd*lat0),d1=vec(a0+a1,sd*lat1),Q0=new THREE.Quaternion().setFromUnitVectors(bu,d0);setW(up+'.'+s,Q0);
     const Q1=new THREE.Quaternion().setFromUnitVectors(bl.clone().applyQuaternion(Q0).normalize(),d1).multiply(Q0);setW(lo+'.'+s,Q1);return Q1};
@@ -56,23 +61,24 @@ function pose(B,c,p,mode){const Z=F.ASSETS.zoom||1,s=c.body.h*Z,k=(42*s)/B.legLe
   const hipW=B.hip.clone();B.pivot.localToWorld(hipW);const hipAbove=hipW.y-low;   // hip height when the lower foot is planted
   const hipY=mode==='lie'?9*s:mode==='air'?Math.max(hipAbove+2,46*s-p.dy*s):hipAbove;
   B.holder.position.set((p.dx||0)*Z-hipW.x,hipY-hipW.y,-hipW.z);B.holder.updateMatrixWorld(true);
-}
+  const wa=wp('spine05'),ne=wp('neck01');return{waist:[Math.round(wa.x-3.5*s),Math.round(wa.y+1)],neck:[Math.round(ne.x+2.5*s),Math.round(ne.y-2*s)]}}   // where the belt ends and the tie hang from, for the game's cloth physics
 let R=null,scene,cam,light;
-function setup(w,h){if(!R){R=new THREE.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true});R.setClearColor(0,0);scene=new THREE.Scene();scene.add(new THREE.AmbientLight(0xffffff,1.15));light=new THREE.DirectionalLight(0xffffff,2.6);light.position.set(-.5,1.1,1.2);scene.add(light);document.body.append(R.domElement)}R.setPixelRatio(1);R.setSize(w*SS,h*SS,false)}
+function setup(w,h){if(!R){R=new THREE.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true});R.setClearColor(0,0);scene=new THREE.Scene();scene.add(new THREE.AmbientLight(0xffffff,1.0));light=new THREE.DirectionalLight(0xffffff,2.5);light.position.set(-.5,1.1,1.2);scene.add(light);document.body.append(R.domElement)}R.setPixelRatio(1);R.setSize(w*SS,h*SS,false)}
 const HEADIMG={};async function headImg(ch){const src=F.ASSETS.heads[ch];if(!HEADIMG[src]){const im=new Image();im.src='/app/assets/fighters/'+src;await im.decode();HEADIMG[src]=im}return HEADIMG[src]}
 /* render one frame into a small canvas */
 async function frame(ch,palI,name,i,n,cx){const c=F.CHARS[ch],d=F.ASSETS.fighters[ch],B=await body(ch),w=d.frameW,h=d.frameH;setup(w,h);if(B.holder.parent!==scene){scene.children.filter(o=>o.isGroup).forEach(o=>scene.remove(o));scene.add(B.holder)}
   paint(B,c,palI);cam=new THREE.OrthographicCamera(-d.anchorX,w-d.anchorX,d.anchorY,d.anchorY-h,-500,500);cam.position.z=200;
-  const p=F.cellPose(name,i,n,c),mode=name==='down'?'lie':F.AIR_CELLS[name]||(name==='cmd1'&&c.cmd[1]&&c.cmd[1].air)?'air':'ground',hp=pose(B,c,p,mode);void hp;if(B.om.userData.s)B.om.userData.s.uniforms.uT.value=1.05/B.pivot.scale.x;
+  const p=F.cellPose(name,i,n,c),mode=name==='down'?'lie':F.AIR_CELLS[name]||(name==='cmd1'&&c.cmd[1]&&c.cmd[1].air)?'air':'ground',hp=pose(B,c,p,mode);if(B.om.userData.s)B.om.userData.s.uniforms.uT.value=1.05/B.pivot.scale.x;
   R.render(scene,cam);const gl=R.getContext(),W=w*SS,Hh=h*SS,px=new Uint8Array(W*Hh*4);gl.readPixels(0,0,W,Hh,gl.RGBA,gl.UNSIGNED_BYTE,px);
   const out=new ImageData(w,h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const cnt=new Map();let clear=0;for(let sy=0;sy<SS;sy++)for(let sx=0;sx<SS;sx++){const o=((Hh-1-(y*SS+sy))*W+x*SS+sx)*4;if(px[o+3]<128){clear++;continue}const key=(px[o]<<16)|(px[o+1]<<8)|px[o+2];cnt.set(key,(cnt.get(key)||0)+1)}
     if(clear>SS*SS/2)continue;let best=0,bk=0;for(const [k2,v] of cnt)if(v>best){best=v;bk=k2}const o=(y*w+x)*4;out.data[o]=bk>>16;out.data[o+1]=(bk>>8)&255;out.data[o+2]=bk&255;out.data[o+3]=255}
-  const t=document.createElement('canvas');t.width=w;t.height=h;t.getContext('2d').putImageData(out,0,0);cx.drawImage(t,0,0);
-}
+  /* a one-pixel dark outline round the whole figure, so it reads against any background */
+  const o2=new Uint8ClampedArray(out.data);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const o=(y*w+x)*4;if(out.data[o+3])continue;if((x>0&&out.data[o-1])||(x<w-1&&out.data[o+7])||(y>0&&out.data[o-w*4+3])||(y<h-1&&out.data[o+w*4+3])){o2[o]=20;o2[o+1]=14;o2[o+2]=28;o2[o+3]=255}}out.data.set(o2);
+  const t=document.createElement('canvas');t.width=w;t.height=h;t.getContext('2d').putImageData(out,0,0);cx.drawImage(t,0,0);return hp}
 /* a whole sheet for one fighter and colour */
-window.sheet=async(ch,palI,only)=>{const d=F.ASSETS.fighters[ch],cols=Math.max(...F.SPRITE_ROWS.map(r=>r[1])),rows=F.SPRITE_ROWS,cv=document.createElement('canvas');cv.width=d.frameW*cols;cv.height=d.frameH*(only?only.length:rows.length);const X=cv.getContext('2d');let ri=0;
-  for(const r of rows){if(only&&!only.includes(r[0]))continue;for(let i=0;i<r[1];i++){const cell=document.createElement('canvas');cell.width=d.frameW;cell.height=d.frameH;await frame(ch,palI,r[0],i,r[1],cell.getContext('2d'));X.drawImage(cell,i*d.frameW,ri*d.frameH)}ri++}
-  return cv.toDataURL('image/png')};
+window.sheet=async(ch,palI,only)=>{const d=F.ASSETS.fighters[ch],cols=Math.max(...F.SPRITE_ROWS.map(r=>r[1])),rows=F.SPRITE_ROWS,cv=document.createElement('canvas');cv.width=d.frameW*cols;cv.height=d.frameH*(only?only.length:rows.length);const X=cv.getContext('2d'),anch={};let ri=0;
+  for(const r of rows){if(only&&!only.includes(r[0]))continue;for(let i=0;i<r[1];i++){const cell=document.createElement('canvas');cell.width=d.frameW;cell.height=d.frameH;const a=await frame(ch,palI,r[0],i,r[1],cell.getContext('2d'));(anch[r[0]]=anch[r[0]]||[]).push(a.waist[0],a.waist[1],a.neck[0],a.neck[1]);X.drawImage(cell,i*d.frameW,ri*d.frameH)}ri++}
+  window.lastAnchors=anch;return cv.toDataURL('image/png')};
 window.dbg=async(ch,what)=>{const c=F.CHARS[ch],d=F.ASSETS.fighters[ch],B=await body(ch),w=d.frameW,h=d.frameH;setup(w*3,h*3);scene.children.filter(o=>o.isGroup).forEach(o=>scene.remove(o));scene.add(B.holder);paint(B,c,0);cam=new THREE.OrthographicCamera(-d.anchorX,w-d.anchorX,d.anchorY,d.anchorY-h,-500,500);cam.position.z=200;
   if(what==='bind'){B.bones.forEach(b=>b.quaternion.identity());B.pivot.scale.setScalar(4.5);B.holder.rotation.y=0;B.holder.position.set(0,45,0)}else pose(B,c,what==='test'?{lean:0,head:0,aF:[90,0],aB:[60,0],lF:[40,0],lB:[-30,0],dy:0,dx:0}:F.cellPose(what,0,1,c),'ground');R.render(scene,cam);return R.domElement.toDataURL()};
 window.probe=async(ch)=>{const B=await body(ch);B.bones.forEach(b=>b.quaternion.identity());B.pivot.scale.setScalar(1);B.holder.rotation.y=0;B.holder.position.set(0,0,0);const cu=B.curl.R;const fb=B.bones[B.idx['finger3-1.R']];fb.quaternion.setFromAxisAngle(cu.axis,1.2);B.holder.updateMatrixWorld(true);B.mesh.skeleton.update();

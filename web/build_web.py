@@ -22,6 +22,7 @@ body = re.sub(r'<script[\s\S]*?</script>', '', body)          # scripts are load
 w(os.path.join(SITE, 'style.css'), css)
 w(os.path.join(SITE, 'shell.html'), body)
 w(os.path.join(SITE, 'app.js'), open(os.path.join(ROOT, 'app', 'app.js'), encoding='utf-8').read())
+w(os.path.join(SITE, 'fighter_anchors.js'), open(os.path.join(ROOT, 'app', 'fighter_anchors.js'), encoding='utf-8').read())
 w(os.path.join(SITE, 'fighter.js'), open(os.path.join(ROOT, 'app', 'fighter.js'), encoding='utf-8').read())
 w(os.path.join(SITE, 'web.js'), open(os.path.join(ROOT, 'web', 'web.js'), encoding='utf-8').read())
 shutil.rmtree(os.path.join(SITE, 'assets'), ignore_errors=True); os.makedirs(os.path.join(SITE, 'assets'), exist_ok=True)
