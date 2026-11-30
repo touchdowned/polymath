@@ -36,18 +36,26 @@ const ASSETS={
 };
 /* Which row each animation is on, and how many frames it has. Order = row number, top row is 0.
    [name, frames, frames-per-second (0 = not time based), loops]
-   Attack rows are split evenly into Startup / Active / Recovery, so 6 frames = 2 + 2 + 2.
+   Sprites are shown one whole frame at a time, never blended, so movement has the stepped look of arcade animation.
+   Raise or lower the frames-per-second numbers to make it snappier or slower.
+   Attack rows are split evenly into Startup / Active / Recovery, so 9 frames = 3 + 3 + 3.
    To use different rows or frame counts for one fighter, give that fighter its own `anims` table
    in ASSETS (same format as the one built below). */
 const SPRITE_ROWS=[
-  ['idle',4,6,1],['walk',6,0,1],['crouch',1],['block',1],['cblock',1],['prejump',1],['air',1],['fall',1],['land',1],['dashF',1],['dashB',1],
-  ['hit',1],['hitlo',1],['airhit',1],['down',1],['wake',1],['dizzy',2,4,1],['parry',1],['parryLo',1],['thrown',1],['win',1],
+  ['idle',8,8,1],                                        // breathing in the fighter's own stance
+  ['walk',8,0,1],['walkB',8,0,1],                        // full step cycles, forward and backward (frame follows distance walked)
+  ['crouching',2,20],['crouch',4,5,1],                   // going down, then breathing while crouched
+  ['block',2,20],['cblock',2,20],
+  ['prejump',2,20],['air',2,10],['apex',1],['fall',2,8,1],['land',2,15],   // the whole jump: squat, rise, tuck at the top, fall, land
+  ['dashF',3,15],['dashB',3,12],
+  ['hit',3,10],['hitlo',3,10],['airhit',2,6,1],['down',1],['wake',4,10],
+  ['dizzy',6,8,1],['parry',2,15],['parryLo',2,15],['thrown',2,6,1],['win',4,6,1],
   // attacks: startup -> active -> recovery
-  ['jab',6],['cross',6],['lowk',6],['roundhouse',6],['cjab',6],['cupper',6],['clowk',6],['sweep',6],['jpunch',6],['jkick',6],['leap',6],['grab',6],
-  ['fireball',6],['upper',6],['spin',6],['overhand',6],['shoulder',6]
+  ['jab',9],['cross',9],['lowk',9],['roundhouse',9],['cjab',9],['cupper',9],['clowk',9],['sweep',9],['jpunch',9],['jkick',9],['leap',9],['grab',9],
+  ['fireball',9],['upper',9],['spin',9],['overhand',9],['shoulder',9]
 ];
 const SPRITE_ANIMS={};SPRITE_ROWS.forEach((r,i)=>{SPRITE_ANIMS[r[0]]={row:i,frames:r[1],fps:r[2]||0,loop:!!r[3]}});
-const SPRITE_COLS=6;
+const SPRITE_COLS=9;
 
 /* =====================================================================================================
    2. EDIT HERE: STUDY QUESTIONS FOR THE SUPER ART
@@ -159,6 +167,29 @@ const SUPER={
   rising:(p)=>M(2,26,34,p.dmg,30,'h',[2,26,26,56],{pose:'upper',rise:8.2,inv:20,hits:p.hits,hitGap:4,kd:1,launch:7.5,sup:1,freeze:34,hs:5,aa:1,push:.6}),
   flurry:(p)=>M(4,34,26,p.dmg,25,'h',[8,30,34,30],{pose:'cross',adv:3.2,inv:8,hits:p.hits,hitGap:Math.floor(30/p.hits),kd:1,launch:4.5,sup:1,freeze:34,hs:4,push:.4}),
   buster:(p)=>M(3,2,40,0,0,'t',[6,26,58,36],{pose:'grab',throwDmg:p.dmg*p.hits,throwStun:200,sup:1,freeze:34,cmd:1})};
+/* ---------- poses: joint angles for the built-in figure (also what the template sprite sheets are baked from) ---------- */
+const P=(lean,head,aF,aB,lF,lB,dy,dx)=>({lean,head,aF,aB,lF,lB,dy:dy||0,dx:dx||0});
+const POSE={
+  idle:P(6,0,[35,95],[10,110],[18,-22],[-16,-12],2),idle2:P(8,2,[38,100],[14,112],[20,-26],[-14,-14],4),
+  walk1:P(8,0,[30,90],[5,100],[34,-20],[-28,-10],2),walk2:P(8,0,[36,96],[12,106],[-8,-34],[14,-8],3),
+  crouch:P(18,-6,[40,110],[20,115],[78,-118],[30,-112],30),cblock:P(10,-8,[70,140],[55,140],[78,-118],[30,-112],30),
+  block:P(-4,-6,[62,138],[48,140],[14,-22],[-18,-10],3),
+  prejump:P(14,0,[10,40],[-10,40],[50,-80],[20,-80],18),air:P(4,4,[30,70],[-30,60],[52,-88],[10,-70],0),fall:P(2,6,[60,40],[-50,40],[30,-50],[-6,-40],0),
+  dashF:P(24,6,[-20,60],[-50,70],[52,-40],[-40,-40],6),dashB:P(-18,-4,[40,60],[20,70],[-20,-10],[30,-50],4),
+  jab:P(10,0,[88,4],[10,120],[20,-24],[-16,-12],2),jabW:P(4,0,[50,120],[10,115],[18,-22],[-16,-12],2),
+  cross:P(26,4,[30,120],[92,2],[30,-30],[-30,-6],4),crossW:P(-6,-2,[20,110],[-20,120],[16,-20],[-18,-14],2),
+  lowk:P(-8,-4,[30,90],[-10,90],[62,-6],[-14,-18],2),roundhouse:P(-22,-8,[10,60],[-40,70],[104,-4],[-10,-20],0),kickW:P(4,0,[30,90],[-10,90],[50,-90],[-12,-16],2),
+  cjab:P(20,-4,[84,6],[20,115],[78,-118],[30,-112],30),cupper:P(4,-10,[160,20],[20,110],[50,-70],[10,-60],12),clowk:P(10,-6,[40,110],[20,115],[84,-8],[30,-112],32),sweep:P(-20,-10,[-30,40],[-60,40],[92,-2],[30,-120],36),
+  jpunch:P(20,6,[110,10],[-30,70],[50,-90],[10,-70],0),jkick:P(-10,0,[30,60],[-30,60],[78,-6],[10,-100],0),
+  leap:P(30,10,[150,20],[-20,60],[40,-70],[-10,-50],-6),grab:P(22,4,[80,20],[70,24],[26,-26],[-24,-8],4),thrown:P(-30,-20,[-60,20],[-80,20],[20,-30],[-10,-20],0),
+  fireball:P(24,2,[86,8],[80,10],[36,-34],[-34,-4],8),fireW:P(-10,0,[-30,110],[-40,110],[20,-30],[-22,-10],6),
+  upper:P(-6,-12,[176,6],[20,110],[30,-10],[-10,-60],-2),spin:P(0,0,[90,0],[-90,0],[96,-4],[-6,-10],0),overhand:P(34,8,[120,30],[10,100],[30,-36],[-30,-6],6),shoulder:P(40,10,[20,110],[30,120],[40,-40],[-36,-6],8),
+  hit:P(-22,-16,[-20,60],[-40,50],[10,-20],[-20,-16],2),hitlo:P(26,14,[40,90],[20,90],[20,-30],[-16,-20],8),
+  airhit:P(-50,-20,[-90,20],[-120,20],[60,-30],[20,-20],0),down:P(-90,-10,[-100,10],[-120,10],[86,-6],[80,-4],62),wake:P(30,10,[30,80],[10,80],[80,-110],[40,-110],26),
+  dizzy:P(10,20,[10,20],[-10,20],[14,-20],[-14,-14],4),dizzy2:P(-8,-18,[14,24],[-14,24],[12,-18],[-16,-12],4),parry:P(-2,-4,[70,40],[20,100],[26,-28],[-26,-6],3),parryLo:P(16,-6,[50,-10],[20,110],[70,-110],[30,-108],26),
+  win:P(-6,-10,[170,10],[20,60],[10,-10],[-10,-6],0),win2:P(-4,-8,[176,-10],[24,64],[8,-8],[-12,-8],1),
+  walkP1:P(8,0,[32,92],[8,102],[10,-52],[-4,-4],1),walkP2:P(8,0,[34,94],[10,104],[-2,-6],[8,-48],1),crouch2:P(20,-5,[42,112],[22,117],[80,-121],[32,-115],32),
+  apex:P(6,4,[40,80],[-20,70],[72,-112],[30,-100],0),fall2:P(0,6,[72,30],[-62,30],[24,-40],[-10,-30],0),land:P(16,2,[30,60],[-10,60],[60,-90],[24,-80],16)};
 /* The roster. Each fighter is one of the app's own characters, with the size, build and move list of a classic archetype:
      ace   Boss     the logo                              the all-rounder: average height, athletic
      jab   Speed    the face you get for wrong answers    the rushdown one: same size, quicker
@@ -170,14 +201,14 @@ const SUPER={
    tcs:   target combos: press the buttons in order while each hit connects.
    over:  changes to single normals for this fighter. */
 const CHARS={
-  ace:{name:'Boss',title:'The Logo',kind:'All-rounder',walk:1.75,back:1.3,jump:6.6,jx:2.1,hp:1000,stunMax:700,k:{r:1,d:1,s:0,t:1},body:{h:1,w:1,chest:1.2,arm:1.15,leg:1.1,head:1},
+  ace:{name:'Boss',poses:{idle:P(5,0,[40,100],[15,115],[24,-30],[-22,-16],3),idle2:P(7,2,[42,104],[18,116],[26,-37],[-20,-21],7)},title:'The Logo',kind:'All-rounder',walk:1.75,back:1.3,jump:6.6,jx:2.1,hp:1000,stunMax:700,k:{r:1,d:1,s:0,t:1},body:{h:1,w:1,chest:1.2,arm:1.15,leg:1.1,head:1},
     specs:{qcfP:'fireball',dpP:'upper',qcbK:'tatsu',qcfK:'joudan'},names:{qcfP:'Paper Plane',dpP:'Highlighter Uppercut',qcbK:'Flashcard Flurry',qcfK:'Ruler Kick'},
     cmd:[{dir:'f',btn:'MP',name:'Pencil Chop',mv:M(17,6,14,45,50,'o',[8,40,34,26],{hits:2,hitGap:3,pose:'overhand',hst:17,bst:11,push:1.4})},     // overhead, two hits
          {dir:'f',btn:'HP',name:'Gut Check',mv:M(14,6,16,60,70,'h',[8,38,34,18],{hits:2,hitGap:3,pose:'cross',hst:23,bst:19,adv:1.4,push:1.6,hs:HITSTOP.heavy})}],   // two hits, safe on block
     tcs:[['sHP','sHK']],
     sa:[{name:'Thesis Blast',kind:'beam',bar:110,stocks:2,dmg:62,hits:5},{name:'Rising Citation',kind:'rising',bar:150,stocks:1,dmg:62,hits:7},{name:'Shock Lecture',kind:'beam',bar:130,stocks:1,dmg:48,hits:5,stun:110}],
     pal:[['#8a5a24','#f4f4f0','#f4f4f0','#c92a2a','#1a1a1a'],['#8a5a24','#2f4fd0','#2f4fd0','#ffc800','#1a1a1a'],['#8a5a24','#1a1a1a','#1a1a1a','#12a67a','#1a1a1a']]},
-  jab:{name:'Speed',title:'The Wrong-Answer Face',kind:'Rushdown',walk:2.1,back:1.55,jump:6.5,jx:2.4,hp:980,stunMax:660,k:{r:1,d:.97,s:-1,t:1},body:{h:1,w:1,chest:1.14,arm:1.1,leg:1.08,head:1,sleeve:1},
+  jab:{name:'Speed',poses:{idle:P(2,0,[28,70],[-8,95],[20,-22],[-18,-10],2),idle2:P(4,2,[32,77],[-4,101],[22,-29],[-16,-15],6)},title:'The Wrong-Answer Face',kind:'Rushdown',walk:2.1,back:1.55,jump:6.5,jx:2.4,hp:980,stunMax:660,k:{r:1,d:.97,s:-1,t:1},body:{h:1,w:1,chest:1.14,arm:1.1,leg:1.08,head:1,sleeve:1},
     specs:{qcfP:'fireball',dpP:'kupper',qcbK:'ktatsu'},names:{qcfP:'Sticky Note',dpP:'Eureka Uppercut',qcbK:'Caffeine Rush'},
     cmd:[{dir:'f',btn:'MK',name:'Quick Step',mv:M(11,4,14,60,60,'h',[12,32,40,14],{adv:2.6,pose:'roundhouse',hst:18,bst:13})},           // stepping kick
          {dir:'b',btn:'MK',name:'Heel Note',mv:M(20,4,13,60,60,'o',[8,40,30,28],{pose:'overhand',hst:17,bst:11})},                      // overhead
@@ -185,15 +216,15 @@ const CHARS={
     tcs:[['sMP','sHP']],
     sa:[{name:'Cram Session',kind:'rising',bar:100,stocks:2,dmg:38,hits:9},{name:'Knockout Thesis',kind:'rising',bar:140,stocks:1,dmg:70,hits:6},{name:'Espresso Shots',kind:'flurry',bar:64,stocks:3,dmg:34,hits:6}],
     pal:[['#98652f','#3a4354','#1a1a1a','#c92a2a','#1a1a1a'],['#98652f','#c92a2a','#f4f4f0','#ffc800','#1a1a1a'],['#98652f','#7a4fd6','#1a1a1a','#f4f4f0','#1a1a1a']]},
-  tank:{name:'Stumper',title:'The Hard Question',kind:'Giant grappler',walk:1.15,back:.9,jump:5.7,jx:1.45,hp:1250,stunMax:860,k:{r:1.32,d:1.2,s:2,t:1.5},body:{h:1.37,w:1.6,chest:2.05,arm:2.0,leg:1.85,head:1},
+  tank:{name:'Stumper',poses:{idle:P(20,10,[26,30],[10,36],[26,-30],[-22,-12],5),idle2:P(24,13,[30,35],[14,41],[28,-36],[-20,-17],9)},title:'The Hard Question',kind:'Giant grappler',walk:1.15,back:.9,jump:5.7,jx:1.45,hp:1250,stunMax:860,k:{r:1.32,d:1.2,s:2,t:1.5},body:{h:1.37,w:1.6,chest:2.05,arm:2.0,leg:1.85,head:1},
     specs:{qcfP:'shoulder',qcbP:'palm',dpP:'lariat',qcbK:'cmdgrab',qcfK:'rungrab'},names:{qcfP:'Backpack Bash',qcbP:'Textbook Clap',dpP:'Pop Quiz Counter',qcbK:'All-Nighter Slam',qcfK:'Hallway Tackle'},
     cmd:[{dir:'f',btn:'HP',name:'Book Drop',mv:M(19,5,21,125,130,'h',[8,30,54,36],{pose:'overhand',hst:25,bst:16,push:6,hs:HITSTOP.heavy})},    // huge two-handed swing
          {dir:'d',btn:'HP',air:1,name:'Cannonball',mv:M(8,30,0,100,90,'o',[-16,-4,40,22],{pose:'airhit',air:1,hst:20,bst:14,hs:HITSTOP.heavy})}],   // falling body splash
     tcs:[],
-    over:{sLP:{chain:0},cLP:{chain:0},sHP:{su:11,re:20},sHK:{su:13,re:22},cHK:{su:12,re:26},cHP:{su:9}},
+    over:{sLP:{chain:0},cLP:{chain:0},sHP:{su:13,re:20,lvl:'o'},sHK:{su:13,re:22},cHK:{su:12,re:26},cHP:{su:9}},
     sa:[{name:'Final Exam Buster',kind:'buster',bar:150,stocks:1,dmg:95,hits:4},{name:'Heavy Reading',kind:'flurry',bar:110,stocks:2,dmg:52,hits:5},{name:'Curve Breaker',kind:'rising',bar:76,stocks:3,dmg:44,hits:5}],
     pal:[['#f1f1ee','#f1f1ee','#3a4354','#1a1a1a','#1a1a1a'],['#f1f1ee','#c92a2a','#1a1a1a','#ffc800','#1a1a1a'],['#f1f1ee','#12a67a','#f4f4f0','#1a1a1a','#1a1a1a']]},
-  coach:{name:'Tutor',title:'The Assassin',kind:'Set-play',walk:1.6,back:1.2,jump:6.5,jx:2.0,hp:1050,stunMax:740,k:{r:1.1,d:1.06,s:0,t:1.05},body:{h:1.11,w:1.25,chest:1.65,arm:1.6,leg:1.4,head:1},
+  coach:{name:'Tutor',poses:{idle:P(-2,0,[62,22],[-18,80],[30,-28],[-30,-10],4),idle2:P(1,2,[66,27],[-14,87],[32,-34],[-28,-15],8)},title:'The Assassin',kind:'Set-play',walk:1.6,back:1.2,jump:6.5,jx:2.0,hp:1050,stunMax:740,k:{r:1.1,d:1.06,s:0,t:1.05},body:{h:1.11,w:1.25,chest:1.65,arm:1.6,leg:1.4,head:1},
     specs:{qcfP:'fireball',dpP:'headbutt',qcfK:'tackle',qcbK:'knee'},names:{qcfP:'Red Pen',dpP:'Head Start',qcfK:'Office Hours Tackle',qcbK:'Deadline Drop'},
     cmd:[{dir:'f',btn:'MP',name:'Pointer Jab',mv:M(9,4,14,70,70,'h',[10,46,36,14],{adv:2,pose:'cross',cancel:1,hst:18,bst:13})},          // stepping punch
          {dir:'f',btn:'MK',name:'Desk Kick',mv:M(12,4,15,75,70,'h',[12,28,42,14],{adv:2.2,pose:'lowk',hst:18,bst:13})},                   // stepping kick
@@ -277,8 +308,8 @@ function stepFighter(G,f,o){const c=f.c;f.f++;f.live++;if(f.pHi>0)f.pHi--;if(f.p
     if(dashTap(f,F)){start(f,'dashF');break}if(dashTap(f,B)){start(f,'dashB');f.inv=7;break}
     if(held(f,U)){f.highJ=0;for(let a=1;a<9;a++)if(f.hist[a]&D){f.highJ=1;break}f.jdir=held(f,F)?1:held(f,B)?-1:0;start(f,'prejump');break}
     if(held(f,D)){if(f.st!=='crouch')start(f,'crouch');break}
-    if(held(f,F)){if(f.st!=='walk')start(f,'walk');f.x+=f.face*c.walk;f.walkT+=c.walk;break}
-    if(held(f,B)){if(f.st!=='walk')start(f,'walk');f.x-=f.face*c.back;f.walkT-=c.back;break}
+    if(held(f,F)){if(f.st!=='walk')start(f,'walk');f.x+=f.face*c.walk;f.walkT+=c.walk;f.wd=1;break}
+    if(held(f,B)){if(f.st!=='walk')start(f,'walk');f.x-=f.face*c.back;f.walkT+=c.back;f.wd=-1;break}
     if(f.st!=='idle')start(f,'idle');break}
   case'prejump':{if(!held(f,U))f.short=1;if(f.f>=4){const v=c.jump*(f.highJ?1.22:f.short&&!f.highJ?.74:1);f.vy=v;f.vx=f.jdir*f.face*c.jx*(f.highJ?1.15:1);f.air=true;f.airUsed=0;f.short=0;start(f,'air')}break}
   case'air':{if(!f.airUsed){let e,did=0;for(const m of c.cmd)if(m.air&&held(f,D)&&(e=pressed(f,BT[m.btn]))){use(e);attack(f,m.mv,'j'+m.dir+m.btn,m.name);f.airUsed=1;did=1;break}
@@ -436,41 +467,37 @@ function dummyInput(G,mode,me,op,T){const B=bck(me),F=fwd(me);T.t=(T.t||0)+1;swi
   default:return 0}}
 
 /* ---------- poses: joint angles in degrees. 0 = limb hangs straight down, positive = toward the opponent ---------- */
-const P=(lean,head,aF,aB,lF,lB,dy,dx)=>({lean,head,aF,aB,lF,lB,dy:dy||0,dx:dx||0});
-const POSE={
-  idle:P(6,0,[35,95],[10,110],[18,-22],[-16,-12],2),idle2:P(8,2,[38,100],[14,112],[20,-26],[-14,-14],4),
-  walk1:P(8,0,[30,90],[5,100],[34,-20],[-28,-10],2),walk2:P(8,0,[36,96],[12,106],[-8,-34],[14,-8],3),
-  crouch:P(18,-6,[40,110],[20,115],[78,-118],[30,-112],30),cblock:P(10,-8,[70,140],[55,140],[78,-118],[30,-112],30),
-  block:P(-4,-6,[62,138],[48,140],[14,-22],[-18,-10],3),
-  prejump:P(14,0,[10,40],[-10,40],[50,-80],[20,-80],18),air:P(4,4,[30,70],[-30,60],[52,-88],[10,-70],0),fall:P(2,6,[60,40],[-50,40],[30,-50],[-6,-40],0),
-  dashF:P(24,6,[-20,60],[-50,70],[52,-40],[-40,-40],6),dashB:P(-18,-4,[40,60],[20,70],[-20,-10],[30,-50],4),
-  jab:P(10,0,[88,4],[10,120],[20,-24],[-16,-12],2),jabW:P(4,0,[50,120],[10,115],[18,-22],[-16,-12],2),
-  cross:P(26,4,[30,120],[92,2],[30,-30],[-30,-6],4),crossW:P(-6,-2,[20,110],[-20,120],[16,-20],[-18,-14],2),
-  lowk:P(-8,-4,[30,90],[-10,90],[62,-6],[-14,-18],2),roundhouse:P(-22,-8,[10,60],[-40,70],[104,-4],[-10,-20],0),kickW:P(4,0,[30,90],[-10,90],[50,-90],[-12,-16],2),
-  cjab:P(20,-4,[84,6],[20,115],[78,-118],[30,-112],30),cupper:P(4,-10,[160,20],[20,110],[50,-70],[10,-60],12),clowk:P(10,-6,[40,110],[20,115],[84,-8],[30,-112],32),sweep:P(-20,-10,[-30,40],[-60,40],[92,-2],[30,-120],36),
-  jpunch:P(20,6,[110,10],[-30,70],[50,-90],[10,-70],0),jkick:P(-10,0,[30,60],[-30,60],[78,-6],[10,-100],0),
-  leap:P(30,10,[150,20],[-20,60],[40,-70],[-10,-50],-6),grab:P(22,4,[80,20],[70,24],[26,-26],[-24,-8],4),thrown:P(-30,-20,[-60,20],[-80,20],[20,-30],[-10,-20],0),
-  fireball:P(24,2,[86,8],[80,10],[36,-34],[-34,-4],8),fireW:P(-10,0,[-30,110],[-40,110],[20,-30],[-22,-10],6),
-  upper:P(-6,-12,[176,6],[20,110],[30,-10],[-10,-60],-2),spin:P(0,0,[90,0],[-90,0],[96,-4],[-6,-10],0),overhand:P(34,8,[120,30],[10,100],[30,-36],[-30,-6],6),shoulder:P(40,10,[20,110],[30,120],[40,-40],[-36,-6],8),
-  hit:P(-22,-16,[-20,60],[-40,50],[10,-20],[-20,-16],2),hitlo:P(26,14,[40,90],[20,90],[20,-30],[-16,-20],8),
-  airhit:P(-50,-20,[-90,20],[-120,20],[60,-30],[20,-20],0),down:P(-90,-10,[-100,10],[-120,10],[86,-6],[80,-4],62),wake:P(30,10,[30,80],[10,80],[80,-110],[40,-110],26),
-  dizzy:P(10,20,[10,20],[-10,20],[14,-20],[-14,-14],4),dizzy2:P(-8,-18,[14,24],[-14,24],[12,-18],[-16,-12],4),parry:P(-2,-4,[70,40],[20,100],[26,-28],[-26,-6],3),parryLo:P(16,-6,[50,-10],[20,110],[70,-110],[30,-108],26),
-  win:P(-6,-10,[170,10],[20,60],[10,-10],[-10,-6],0),land:P(16,2,[30,60],[-10,60],[60,-90],[24,-80],16)};
 const WINDUP={jab:'jabW',cross:'crossW',lowk:'kickW',roundhouse:'kickW',fireball:'fireW',upper:'crouch',sweep:'crouch',clowk:'crouch',cjab:'crouch',cupper:'crouch',overhand:'crossW',shoulder:'crossW',grab:'jabW',leap:'prejump'};
 /* the animation a fighter is in when not attacking: the same names are rows in the sprite sheet */
-function stateAnim(f){switch(f.st){case'walk':return'walk';case'crouch':return'crouch';case'prejump':return'prejump';case'air':return f.vy>0?'air':'fall';case'dashF':return'dashF';case'dashB':return'dashB';case'land':return'land';
+function stateAnim(f){switch(f.st){case'walk':return f.wd<0?'walkB':'walk';case'crouch':return f.f<6?'crouching':'crouch';case'prejump':return'prejump';case'air':return f.vy>1.4?'air':f.vy>-1.4?'apex':'fall';case'dashF':return'dashF';case'dashB':return'dashB';case'land':return'land';
   case'hit':return f.crB?'hitlo':'hit';case'block':return f.crB?'cblock':'block';case'airhit':return'airhit';case'thrown':return'thrown';case'down':case'ko':return f.air?'airhit':'down';case'wake':return'wake';
   case'dizzy':case'freeze':return'dizzy';case'parry':return f.parLo?'parryLo':'parry'}return'idle'}
-function poseOf(G,f){const t=f.f;if(f.st==='attack'){const mv=f.mv,p=mv.pose;if(t<=mv.su)return POSE[WINDUP[p]]||POSE.idle;if(t<=mv.su+mv.ac+(mv.air?99:3))return POSE[p];return mv.cr?POSE.crouch:mv.rise||mv.hop?POSE.fall:POSE.idle}
-  const a=stateAnim(f);if(a==='idle')return Math.floor(G.f/22)%2?POSE.idle:POSE.idle2;if(a==='walk')return Math.floor(Math.abs(f.walkT)/9)%2?POSE.walk1:POSE.walk2;if(a==='dizzy')return Math.floor(G.f/14)%2?POSE.dizzy:POSE.dizzy2;return POSE[a]||POSE.idle}
+/* a fighter's own version of a pose: its stance for idle, and that stance's arms carried into the walk */
+function pz(c,name){const o=c&&c.poses;if(o&&o[name])return o[name];if(o&&o.idle&&/^walk/.test(name)){const b=POSE[name],i=o.idle;return Object.assign({},b,{aF:i.aF,aB:i.aB,lean:i.lean+2,head:i.head,dy:b.dy+i.dy*.5})}return POSE[name]}
+function poseOf(G,f){const t=f.f,c=f.c;if(f.st==='attack'){const mv=f.mv,p=mv.pose;if(t<=mv.su)return pz(c,WINDUP[p])||pz(c,'idle');if(t<=mv.su+mv.ac+(mv.air?99:3))return POSE[p];return mv.cr?POSE.crouch:mv.rise||mv.hop?POSE.fall:pz(c,'idle')}
+  const a=stateAnim(f);if(a==='idle')return G.phase==='ko'&&G.koBy===f.id&&G.pf>40?POSE.win:pz(c,Math.floor(G.f/22)%2?'idle':'idle2');if(a==='walk'||a==='walkB')return pz(c,['walk1','walkP1','walk2','walkP2'][Math.floor(f.walkT/(7*c.body.h))%4]);if(a==='dizzy')return Math.floor(G.f/14)%2?POSE.dizzy:POSE.dizzy2;
+  return POSE[a==='crouching'?'crouch':a==='apex'?'apex':a]||pz(c,'idle')}
 /* which sprite frame to show: {row, col}. Attacks step through their row by Startup / Active / Recovery. */
 function spriteFrame(G,f,anims){if(f.st==='attack'){const mv=f.mv,a=anims[mv.pose]||anims.idle,t=f.f;const ph=t<=mv.su?(t-1)/Math.max(1,mv.su):t<=mv.su+mv.ac?1+(t-mv.su-1)/Math.max(1,mv.ac):2+Math.min(.999,(t-mv.su-mv.ac-1)/Math.max(1,mv.re));return{row:a.row,col:clamp(Math.floor(clamp(ph,0,2.999)/3*a.frames),0,a.frames-1)}}
-  const n=stateAnim(f),a=anims[n]||anims.idle;let c=0;if(n==='walk')c=Math.floor(Math.abs(f.walkT)/4)%a.frames;else if(a.loop)c=Math.floor(G.f*(a.fps||6)/60)%a.frames;else if(a.fps)c=Math.min(a.frames-1,Math.floor(f.f*a.fps/60));return{row:a.row,col:c}}
+  let n=stateAnim(f);if(n==='idle'&&G.phase==='ko'&&G.koBy===f.id&&G.pf>40&&anims.win)n='win';const a=anims[n]||anims.idle;let c=0;
+  if(n==='walk'||n==='walkB')c=Math.floor(f.walkT/(7*f.c.body.h))%a.frames;else if(a.loop)c=Math.floor((n==='idle'||n==='crouch'||n==='win'||n==='dizzy'?G.f:f.f)*(a.fps||6)/60)%a.frames;else if(a.fps)c=Math.min(a.frames-1,Math.floor(f.f*a.fps/60));return{row:a.row,col:c}}
 /* the pose the built-in figure uses for one cell of the sheet (this is what the template sheets are baked from) */
-function cellPose(name,i,n){const mix=(a,b,t)=>blendPose(JSON.parse(JSON.stringify(a)),b,t);if(name==='idle')return mix(POSE.idle,POSE.idle2,[0,.5,1,.5][i%4]);if(name==='walk')return mix(POSE.walk1,POSE.walk2,[0,.33,.66,1,.66,.33][i%6]);if(name==='dizzy')return i%2?POSE.dizzy2:POSE.dizzy;
-  if(n>=3&&POSE[name]&&name in SPRITE_ANIMS&&SPRITE_ANIMS[name].frames>=3){const A=POSE[name],cr=/^c|sweep/.test(name)&&name!=='cross',airy=name==='jpunch'||name==='jkick',rest=cr?POSE.crouch:airy?POSE.fall:POSE.idle,w=POSE[WINDUP[name]]||rest,k=i/n;
-    if(k<1/3)return i===0?mix(rest,w,.6):w;if(k<2/3)return A;return mix(A,rest,(i-Math.floor(n*2/3))%2?.8:.4)}
-  return POSE[name]||POSE.idle}
+function cellPose(name,i,n,c){const cp=a=>JSON.parse(JSON.stringify(a)),mix=(a,b,t)=>blendPose(cp(a),b,t),I=pz(c,'idle'),I2=pz(c,'idle2'),Q=POSE;
+  /* along(keys, t): walk through a list of key poses; loop=true comes back round to the first */
+  const along=(keys,t,loop)=>{const m=loop?keys.length:keys.length-1,u=clamp(t,0,.9999)*m,k=Math.floor(u);return mix(keys[k],keys[(k+1)%keys.length],u-k)},lp=keys=>along(keys,i/n,true),ln=keys=>along(keys,n>1?i/(n-1):0,false);
+  switch(name){
+    case'idle':return lp([I,mix(I,I2,.7),I2,mix(I,I2,.4)]);
+    case'walk':return lp(['walk1','walkP1','walk2','walkP2'].map(k=>pz(c,k)));case'walkB':return lp(['walk1','walkP2','walk2','walkP1'].map(k=>pz(c,k)));
+    case'crouching':return ln([mix(I,Q.crouch,.45),mix(I,Q.crouch,.85)]);case'crouch':return lp([Q.crouch,Q.crouch2]);
+    case'block':return ln([mix(I,Q.block,.6),Q.block]);case'cblock':return ln([mix(Q.crouch,Q.cblock,.6),Q.cblock]);
+    case'prejump':return ln([mix(I,Q.prejump,.6),Q.prejump]);case'air':return ln([mix(Q.prejump,Q.air,.6),Q.air]);case'apex':return Q.apex;case'fall':return lp([Q.fall,Q.fall2]);case'land':return ln([Q.land,mix(Q.land,I,.55)]);
+    case'dashF':return ln([mix(I,Q.dashF,.6),Q.dashF,mix(Q.dashF,I,.5)]);case'dashB':return ln([mix(I,Q.dashB,.6),Q.dashB,mix(Q.dashB,I,.5)]);
+    case'hit':return ln([Q.hit,mix(Q.hit,I,.25),mix(Q.hit,I,.6)]);case'hitlo':return ln([Q.hitlo,mix(Q.hitlo,I,.25),mix(Q.hitlo,I,.6)]);case'airhit':return lp([Q.airhit,mix(Q.airhit,Q.thrown,.3)]);
+    case'wake':return ln([Q.wake,mix(Q.wake,Q.crouch,.6),Q.crouch,mix(Q.crouch,I,.6)]);case'dizzy':return lp([Q.dizzy,I,Q.dizzy2,I]);
+    case'parry':return ln([Q.parry,mix(Q.parry,I,.3)]);case'parryLo':return ln([Q.parryLo,mix(Q.parryLo,Q.crouch,.3)]);case'thrown':return lp([Q.thrown,Q.airhit]);case'win':return lp([Q.win,Q.win2]);}
+  if(n>=3&&Q[name]){const A=Q[name],cr=/^c|sweep/.test(name)&&name!=='cross',airy=name==='jpunch'||name==='jkick',rest=cr?Q.crouch:airy?Q.fall:I,w=Q[WINDUP[name]]||rest,third=n/3,k=Math.floor(i/third),u=(i-k*third)/third;   // startup / active / recovery
+    if(k===0)return mix(rest,w,Math.min(1,.45+u*.9));if(k===1){const o=cp(A);o.lean+=u<.4?3:0;o.dx=(o.dx||0)+(u<.4?2:0);return o}return mix(A,rest,.25+u*.75)}
+  return Q[name]||I}
 const AIR_CELLS={air:1,fall:1,airhit:1,jpunch:1,jkick:1,thrown:1};
 function blendPose(a,b,t){if(!a)return JSON.parse(JSON.stringify(b));const m=(x,y)=>x+(y-x)*t;return{lean:m(a.lean,b.lean),head:m(a.head,b.head),aF:[m(a.aF[0],b.aF[0]),m(a.aF[1],b.aF[1])],aB:[m(a.aB[0],b.aB[0]),m(a.aB[1],b.aB[1])],lF:[m(a.lF[0],b.lF[0]),m(a.lF[1],b.lF[1])],lB:[m(a.lB[0],b.lB[0]),m(a.lB[1],b.lB[1])],dy:m(a.dy,b.dy),dx:m(a.dx,b.dx)}}
 
@@ -492,23 +519,23 @@ function drawRig(x,c,palI,p,fx,fy,face,mode,flash,ch){const b=c.body,pal=c.pal[p
   const la=p.lean*rad,tl=28*s,sx=Math.sin(la)*tl,sy=-Math.cos(la)*tl,col=cc=>flash||cc;
   /* build: A arm, Lg leg and Ch chest thickness come from the fighter's body, so a giant and an athlete do not share a silhouette */
   const A=b.arm||1,Lg=b.leg||1,Ch=b.chest||1,up=b.sleeve?top:skin,ball=(cx,cy,r,cc)=>{x.fillStyle=OUT;x.beginPath();x.arc(cx,cy,r+1,0,7);x.fill();x.fillStyle=cc;x.beginPath();x.arc(cx,cy,r,0,7);x.fill()};
-  let k=limb(0,0,p.lB[0],21*s,7.5*Lg,col(shade(pants,.72)));k=limb(k[0],k[1],p.lB[0]+p.lB[1],21*s,6*Lg,col(shade(pants,.72)));limb(k[0],k[1],90,4,5*Lg,col(shade(acc,.72)));
-  k=limb(sx,sy,p.aB[0],14*s,5.5*A,col(shade(up,.72)));k=limb(k[0],k[1],p.aB[0]+p.aB[1],13*s,5*A,col(shade(skin,.76)));ball(k[0],k[1],3*A,col(shade(acc,.72)));
+  let k=limb(0,0,p.lB[0],21*s,7.5*Lg,col(shade(pants,.72)));k=limb(k[0],k[1],p.lB[0]+p.lB[1],21*s,6*Lg,col(shade(pants,.72)));limb(k[0],k[1],90,6,6*Lg,col(shade(acc,.72)));
+  k=limb(sx,sy,p.aB[0],14*s,5.5*A,col(shade(up,.72)));k=limb(k[0],k[1],p.aB[0]+p.aB[1],13*s,5*A,col(shade(skin,.76)));ball(k[0],k[1],3.6*A,col(shade(acc,.72)));
   {const nx=Math.cos(la),ny=Math.sin(la),wz=5.5*Math.sqrt(Ch)+1,cz=7.4*Ch,pts=[[-nx*wz,-2-ny*wz],[sx-nx*cz,sy-ny*cz],[sx+nx*cz,sy+ny*cz],[nx*wz,-2+ny*wz]];   // torso: wide at the chest, narrow at the waist
     x.lineJoin='round';x.beginPath();pts.forEach((q,i)=>i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]));x.closePath();x.strokeStyle=OUT;x.lineWidth=3;x.stroke();x.fillStyle=col(top);x.fill();
     x.beginPath();x.moveTo(pts[0][0],pts[0][1]);x.lineTo(pts[1][0],pts[1][1]);x.lineTo(pts[1][0]+nx*cz*.55,pts[1][1]+ny*cz*.55);x.lineTo(pts[0][0]+nx*wz*.55,pts[0][1]+ny*wz*.55);x.closePath();x.fillStyle=col(shade(top,.82));x.fill();
     x.strokeStyle=col(acc);x.lineWidth=3;x.lineCap='butt';x.beginPath();x.moveTo(-nx*wz,-3-ny*wz);x.lineTo(nx*wz,-3+ny*wz);x.stroke();x.lineCap='round'}
-  k=limb(0,0,p.lF[0],21*s,8*Lg,col(pants));k=limb(k[0],k[1],p.lF[0]+p.lF[1],21*s,6.5*Lg,col(pants));limb(k[0],k[1],90,5,5.5*Lg,col(acc));
+  k=limb(0,0,p.lF[0],21*s,8*Lg,col(pants));k=limb(k[0],k[1],p.lF[0]+p.lF[1],21*s,6.5*Lg,col(pants));limb(k[0],k[1],90,7,6.5*Lg,col(acc));
   const ha=(p.lean+p.head)*rad,Hd=ch?headOf(ch):null,nl=4*s;
   if(Hd&&Hd.ok){limb(sx,sy+1,180-(p.lean+p.head),nl+2,Math.min(9,5.2*A),col(skin))}   // neck, in the head's own skin colour
-  ball(sx,sy+1,3.6*A,col(up));k=limb(sx,sy+1,p.aF[0],14*s,6*A,col(up));k=limb(k[0],k[1],p.aF[0]+p.aF[1],13*s,5.5*A,col(skin));ball(k[0],k[1],3.4*A,col(acc));
+  ball(sx,sy+1,3.6*A,col(up));k=limb(sx,sy+1,p.aF[0],14*s,6*A,col(up));k=limb(k[0],k[1],p.aF[0]+p.aF[1],13*s,5.5*A,col(skin));ball(k[0],k[1],4.2*A,col(acc));
   if(Hd&&Hd.ok){const im=Hd.img;x.save();x.translate(sx,sy);x.rotate(ha);x.imageSmoothingEnabled=false;if(flash)x.filter='brightness(3) saturate(.2)';x.drawImage(im,-Math.round(im.width/2),-Math.round(nl)-im.height+3);x.filter='none';x.restore()}   // pixel-art head: its open bottom edge sits on the neck
   if(!(Hd&&Hd.ok)){const hr=7.5*b.head*s,hcx=sx+Math.sin(ha)*(hr+3),hcy=sy-Math.cos(ha)*(hr+3);x.fillStyle=OUT;x.beginPath();x.arc(hcx,hcy,hr+1,0,7);x.fill();x.fillStyle=col(skin);x.beginPath();x.arc(hcx,hcy,hr,0,7);x.fill();
     x.fillStyle=col(hair);x.beginPath();x.arc(hcx-1,hcy-2,hr,Math.PI*.95,Math.PI*1.95);x.fill();x.fillStyle=col(acc);x.fillRect(hcx-hr,hcy-2,hr*2,2);x.fillStyle=OUT;x.fillRect(hcx+hr*.35,hcy,2,2)}
   x.restore()}
 /* bake a template sheet for one fighter and colour, in exactly the layout SPRITE_ROWS describes. Returns a canvas. */
 function exportSheet(ch,palI){const c=CHARS[ch],d=ASSETS.fighters[ch],cv=document.createElement('canvas');cv.width=d.frameW*SPRITE_COLS;cv.height=d.frameH*SPRITE_ROWS.length;const x=cv.getContext('2d');
-  SPRITE_ROWS.forEach((r,row)=>{for(let i=0;i<r[1];i++){const name=r[0];x.save();x.beginPath();x.rect(i*d.frameW,row*d.frameH,d.frameW,d.frameH);x.clip();drawRig(x,c,palI||0,cellPose(name,i,r[1]),i*d.frameW+d.anchorX,row*d.frameH+d.anchorY,1,name==='down'?'lie':AIR_CELLS[name]?'air':'ground',null,ch);x.restore()}});return cv}
+  SPRITE_ROWS.forEach((r,row)=>{for(let i=0;i<r[1];i++){const name=r[0];x.save();x.beginPath();x.rect(i*d.frameW,row*d.frameH,d.frameW,d.frameH);x.clip();drawRig(x,c,palI||0,cellPose(name,i,r[1],c),i*d.frameW+d.anchorX,row*d.frameH+d.anchorY,1,name==='down'?'lie':AIR_CELLS[name]?'air':'ground',null,ch);x.restore()}});return cv}
 function downloadSheet(ch,palI){const a=document.createElement('a');a.href=exportSheet(ch,palI||0).toDataURL('image/png');a.download=ASSETS.fighters[ch].sheets[palI||0]||(ch+'_sprites.png');a.click()}
 function injectStyle(){if(typeof document==='undefined'||document.getElementById('fg-style'))return;const st=document.createElement('style');st.id='fg-style';st.textContent='.fg-screen{position:relative}.fg-quiz{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3%;padding:3% 4%;color:#fff;text-align:center;font-family:system-ui,sans-serif}.fg-quiz[hidden]{display:none}.fg-q-who{font:800 clamp(9px,1.5vw,14px)/1 monospace;letter-spacing:.12em;color:#ffc800;text-transform:uppercase}.fg-q-text{font-weight:800;font-size:clamp(16px,3.4vw,34px);line-height:1.15}.fg-q-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:min(94%,660px)}.fg-q-opts button{min-height:clamp(34px,6vw,54px);padding:4px 10px;border-radius:12px;border:2px solid rgba(255,255,255,.3);background:rgba(27,31,59,.9);color:#fff;font-weight:700;font-size:clamp(12px,2vw,20px);cursor:pointer;touch-action:manipulation}.fg-q-opts button:not(:disabled):hover{border-color:#ffc800}.fg-q-opts button:disabled{opacity:.7;cursor:default}.fg-q-opts kbd{display:inline-block;min-width:1.5em;margin-right:8px;padding:1px 4px;border-radius:5px;background:rgba(255,255,255,.16);font:700 .72em monospace}.fg-q-bar{width:min(94%,660px);height:8px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}.fg-q-bar i{display:block;height:100%;background:#ffc800}';document.head.append(st)}
 function mount(host,cfg){
