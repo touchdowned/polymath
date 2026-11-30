@@ -18,17 +18,18 @@ const SRC=(typeof document!=='undefined'&&document.currentScript&&document.curre
    height matches the fighter's hurtbox, which keeps hitboxes lined up with what you see
    (turn on "Hitbox overlay" in Training to check).
 
-   If a sheet is missing or fails to load, that fighter is drawn with the built-in jointed figure
-   instead, so the game always runs. To get a template PNG in exactly this layout, run in the
+   A fighter with an empty `sheets` list (the default) is drawn live with the built-in figure, which moves smoothly
+   at 60 frames a second. List sheet files to switch that fighter to your own sprite art; a sheet that fails to load
+   falls back to the built-in figure, so the game always runs. To get a template PNG in exactly this layout, run in the
    browser console on the Games page:   PMFight.downloadSheet('ace', 0)
    ===================================================================================================== */
 const ASSETS={
   base:'./assets/fighters/',
   fighters:{
-    ace:  {sheets:['ace_sprites.png',  'ace_sprites_2.png',  'ace_sprites_3.png'],  frameW:128,frameH:128,anchorX:64,anchorY:120,standH:76},
-    jab:  {sheets:['jab_sprites.png',  'jab_sprites_2.png',  'jab_sprites_3.png'],  frameW:128,frameH:128,anchorX:64,anchorY:120,standH:76},
-    tank: {sheets:['tank_sprites.png', 'tank_sprites_2.png', 'tank_sprites_3.png'], frameW:192,frameH:176,anchorX:96,anchorY:168,standH:104},
-    coach:{sheets:['coach_sprites.png','coach_sprites_2.png','coach_sprites_3.png'],frameW:144,frameH:144,anchorX:72,anchorY:136,standH:84}
+    ace:  {sheets:[], frameW:128,frameH:128,anchorX:64,anchorY:120,standH:76},     // e.g. sheets:['ace_sprites.png','ace_sprites_2.png','ace_sprites_3.png']
+    jab:  {sheets:[], frameW:128,frameH:128,anchorX:64,anchorY:120,standH:76},
+    tank: {sheets:[], frameW:192,frameH:176,anchorX:96,anchorY:168,standH:104},
+    coach:{sheets:[], frameW:144,frameH:144,anchorX:72,anchorY:136,standH:84}
   },
   /* Head pictures (the app's own characters). They are painted onto the built-in figure and baked into the template sheets.
      If you draw your own full sheets you do not need these. */
@@ -477,6 +478,31 @@ function pz(c,name){const o=c&&c.poses;if(o&&o[name])return o[name];if(o&&o.idle
 function poseOf(G,f){const t=f.f,c=f.c;if(f.st==='attack'){const mv=f.mv,p=mv.pose;if(t<=mv.su)return pz(c,WINDUP[p])||pz(c,'idle');if(t<=mv.su+mv.ac+(mv.air?99:3))return POSE[p];return mv.cr?POSE.crouch:mv.rise||mv.hop?POSE.fall:pz(c,'idle')}
   const a=stateAnim(f);if(a==='idle')return G.phase==='ko'&&G.koBy===f.id&&G.pf>40?POSE.win:pz(c,Math.floor(G.f/22)%2?'idle':'idle2');if(a==='walk'||a==='walkB')return pz(c,['walk1','walkP1','walk2','walkP2'][Math.floor(f.walkT/(7*c.body.h))%4]);if(a==='dizzy')return Math.floor(G.f/14)%2?POSE.dizzy:POSE.dizzy2;
   return POSE[a==='crouching'?'crouch':a==='apex'?'apex':a]||pz(c,'idle')}
+/* The built-in figure's pose this frame, worked out continuously so nothing snaps: breathing, a rolling walk cycle,
+   a jump that follows its own speed, and attacks that wind up, strike and ease back through startup / active / recovery. */
+function livePose(G,f){const c=f.c,Q=POSE,cp=a=>JSON.parse(JSON.stringify(a)),mix=(a,b,t)=>blendPose(cp(a),b,clamp(t,0,1)),ez=t=>t*t*(3-2*t),out=t=>1-(1-t)*(1-t);
+  const along=(keys,t)=>{const u=((t%1)+1)%1*keys.length,k=Math.floor(u);return mix(keys[k],keys[(k+1)%keys.length],ez(u-k))};
+  const br=.5-.5*Math.cos(G.f*.075+f.id*1.7),rest=mix(pz(c,'idle'),pz(c,'idle2'),br),crouch=mix(Q.crouch,Q.crouch2,br),t=f.f;
+  if(f.st==='attack'){const mv=f.mv,A=Q[mv.pose]||rest,base=mv.cr?crouch:(mv.air||mv.rise||mv.hop)?Q.fall:rest,w=Q[WINDUP[mv.pose]]||base;
+    if(t<=mv.su){const u=t/Math.max(1,mv.su);return u<.55?mix(base,w,out(u/.55)):mix(w,A,Math.pow((u-.55)/.45,2)*.9)}          // wind up, then whip toward the strike
+    if(t<=mv.su+mv.ac){const u=(t-mv.su)/Math.max(1,mv.ac),o=cp(A);o.lean+=4*(1-u);o.dx=(o.dx||0)+2*(1-u);return o}               // strike, with a little follow-through
+    if(mv.air)return mix(A,Q.fall,clamp((t-mv.su-mv.ac)/10,0,.7));return mix(A,base,ez(clamp((t-mv.su-mv.ac)/Math.max(1,mv.re)*1.1,0,1)))}   // ease back to guard
+  switch(f.st){
+    case'walk':{const ph=f.walkT/(30*c.body.h);return along(['walk1','walkP1','walk2','walkP2'].map(k=>pz(c,k)),f.wd<0?-ph:ph)}
+    case'crouch':return mix(rest,crouch,out(clamp(t/6,0,1)));
+    case'prejump':return mix(rest,Q.prejump,out(clamp(t/3,0,1)));
+    case'air':return f.vy>0?mix(Q.apex,Q.air,clamp(f.vy/(c.jump*.8),0,1)):mix(Q.apex,mix(Q.fall,Q.fall2,br),clamp(-f.vy/3.5,0,1));
+    case'land':return mix(Q.land,rest,ez(clamp(t/8,0,1)));
+    case'dashF':return mix(rest,Q.dashF,Math.sin(clamp(t/14,0,1)*Math.PI)*.9+.1);case'dashB':return mix(rest,Q.dashB,Math.sin(clamp(t/16,0,1)*Math.PI)*.9+.1);
+    case'hit':{const h=f.crB?Q.hitlo:Q.hit;return mix(h,f.crB?crouch:rest,ez(clamp((t-5)/16,0,.65)))}
+    case'block':return mix(f.crB?crouch:rest,f.crB?Q.cblock:Q.block,out(clamp(t/3,0,1)));
+    case'airhit':case'thrown':return mix(Q.airhit,Q.thrown,.3+.3*Math.sin(G.f*.25));
+    case'down':case'ko':return f.air?mix(Q.airhit,Q.thrown,.3):Q.down;
+    case'wake':{const u=clamp(t/22,0,1);return u<.5?mix(Q.wake,Q.crouch,ez(u*2)):mix(Q.crouch,rest,ez(u*2-1))}
+    case'dizzy':case'freeze':return along([Q.dizzy,rest,Q.dizzy2,rest],G.f/70);
+    case'parry':return mix(f.parLo?Q.parryLo:Q.parry,f.parLo?crouch:rest,ez(clamp((t-8)/10,0,.5)))}
+  if(G.phase==='ko'&&G.koBy===f.id&&G.pf>40)return mix(Q.win,Q.win2,.5-.5*Math.cos(G.f*.12));
+  return rest}
 /* which sprite frame to show: {row, col}. Attacks step through their row by Startup / Active / Recovery. */
 function spriteFrame(G,f,anims){if(f.st==='attack'){const mv=f.mv,a=anims[mv.pose]||anims.idle,t=f.f;const ph=t<=mv.su?(t-1)/Math.max(1,mv.su):t<=mv.su+mv.ac?1+(t-mv.su-1)/Math.max(1,mv.ac):2+Math.min(.999,(t-mv.su-mv.ac-1)/Math.max(1,mv.re));return{row:a.row,col:clamp(Math.floor(clamp(ph,0,2.999)/3*a.frames),0,a.frames-1)}}
   let n=stateAnim(f);if(n==='idle'&&G.phase==='ko'&&G.koBy===f.id&&G.pf>40&&anims.win)n='win';const a=anims[n]||anims.idle;let c=0;
@@ -517,18 +543,38 @@ function drawRig(x,c,palI,p,fx,fy,face,mode,flash,ch){const b=c.body,pal=c.pal[p
   const hip=mode==='lie'?-7:mode==='air'?Math.min(-drop-4,-(46*s)+p.dy*s):-drop-4;
   x.save();x.translate(Math.round(fx+p.dx*face),Math.round(fy+hip));x.scale(face,1);
   const la=p.lean*rad,tl=28*s,sx=Math.sin(la)*tl,sy=-Math.cos(la)*tl,col=cc=>flash||cc;
-  /* build: A arm, Lg leg and Ch chest thickness come from the fighter's body, so a giant and an athlete do not share a silhouette */
-  const A=b.arm||1,Lg=b.leg||1,Ch=b.chest||1,up=b.sleeve?top:skin,ball=(cx,cy,r,cc)=>{x.fillStyle=OUT;x.beginPath();x.arc(cx,cy,r+1,0,7);x.fill();x.fillStyle=cc;x.beginPath();x.arc(cx,cy,r,0,7);x.fill()};
-  let k=limb(0,0,p.lB[0],21*s,7.5*Lg,col(shade(pants,.72)));k=limb(k[0],k[1],p.lB[0]+p.lB[1],21*s,6*Lg,col(shade(pants,.72)));limb(k[0],k[1],90,6,6*Lg,col(shade(acc,.72)));
-  k=limb(sx,sy,p.aB[0],14*s,5.5*A,col(shade(up,.72)));k=limb(k[0],k[1],p.aB[0]+p.aB[1],13*s,5*A,col(shade(skin,.76)));ball(k[0],k[1],3.6*A,col(shade(acc,.72)));
-  {const nx=Math.cos(la),ny=Math.sin(la),wz=5.5*Math.sqrt(Ch)+1,cz=7.4*Ch,pts=[[-nx*wz,-2-ny*wz],[sx-nx*cz,sy-ny*cz],[sx+nx*cz,sy+ny*cz],[nx*wz,-2+ny*wz]];   // torso: wide at the chest, narrow at the waist
-    x.lineJoin='round';x.beginPath();pts.forEach((q,i)=>i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]));x.closePath();x.strokeStyle=OUT;x.lineWidth=3;x.stroke();x.fillStyle=col(top);x.fill();
-    x.beginPath();x.moveTo(pts[0][0],pts[0][1]);x.lineTo(pts[1][0],pts[1][1]);x.lineTo(pts[1][0]+nx*cz*.55,pts[1][1]+ny*cz*.55);x.lineTo(pts[0][0]+nx*wz*.55,pts[0][1]+ny*wz*.55);x.closePath();x.fillStyle=col(shade(top,.82));x.fill();
-    x.strokeStyle=col(acc);x.lineWidth=3;x.lineCap='butt';x.beginPath();x.moveTo(-nx*wz,-3-ny*wz);x.lineTo(nx*wz,-3+ny*wz);x.stroke();x.lineCap='round'}
-  k=limb(0,0,p.lF[0],21*s,8*Lg,col(pants));k=limb(k[0],k[1],p.lF[0]+p.lF[1],21*s,6.5*Lg,col(pants));limb(k[0],k[1],90,7,6.5*Lg,col(acc));
+  /* Anatomy. A arm, Lg leg and Ch chest size come from the fighter's body. Every limb is a tapered shape with a muscle
+     belly on one side (biceps and thighs to the front, triceps and calves to the back), shaded underneath and lit on top. */
+  const A=b.arm||1,Lg=b.leg||1,Ch=b.chest||1,up=b.sleeve?top:skin,lite=cc=>flash||shade(cc,1.2),dark=cc=>flash||shade(cc,.7);
+  const seg=(x0,y0,ang,len,w0,w1,bul,cc,side)=>{const a=ang*rad,dx=Math.sin(a),dy=Math.cos(a),nx=dy,ny=-dx,x1=x0+dx*len,y1=y0+dy*len,mx=x0+dx*len*.4,my=y0+dy*len*.4,f1=w0/2+bul*(side>0?1:.3),f2=w0/2+bul*(side<0?1:.3);
+    const path=()=>{x.beginPath();x.moveTo(x0+nx*w0/2,y0+ny*w0/2);x.quadraticCurveTo(mx+nx*f1,my+ny*f1,x1+nx*w1/2,y1+ny*w1/2);x.lineTo(x1-nx*w1/2,y1-ny*w1/2);x.quadraticCurveTo(mx-nx*f2,my-ny*f2,x0-nx*w0/2,y0-ny*w0/2);x.closePath()};
+    x.lineJoin='round';path();x.strokeStyle=OUT;x.lineWidth=2;x.stroke();x.fillStyle=cc;x.fill();
+    if(!flash){x.save();path();x.clip();x.lineCap='butt';x.strokeStyle=shade(cc,.7);x.lineWidth=Math.max(1.5,w0*.42);x.beginPath();x.moveTo(x0-nx*w0*.5,y0-ny*w0*.5);x.quadraticCurveTo(mx-nx*f2,my-ny*f2,x1-nx*w1*.5,y1-ny*w1*.5);x.stroke();
+      x.strokeStyle=shade(cc,1.22);x.lineWidth=1;x.beginPath();x.moveTo(x0+dx*len*.18+nx*f1*.55,y0+dy*len*.18+ny*f1*.55);x.lineTo(x0+dx*len*.6+nx*f1*.5,y0+dy*len*.6+ny*f1*.5);x.stroke();x.restore()}
+    return[x1,y1]};
+  const knob=(cx,cy,r,cc)=>{x.fillStyle=cc;x.beginPath();x.arc(cx,cy,r,0,7);x.fill()},ball=(cx,cy,r,cc)=>{x.fillStyle=OUT;x.beginPath();x.arc(cx,cy,r+1,0,7);x.fill();knob(cx,cy,r,cc)};
+  const leg=(a0,a1,cc,k0)=>{let k=seg(0,0,a0,21*s,9.6*Lg*k0,6.6*Lg*k0,1.7*Lg,cc,1);const kn=k;k=seg(k[0],k[1],a0+a1,21*s,6.8*Lg*k0,4.6*Lg*k0,1.7*Lg,cc,-1);knob(kn[0],kn[1],3*Lg*k0,cc);
+    const sh=flash||(k0<1?shade(acc,.7):acc);x.lineCap='round';x.strokeStyle=OUT;x.lineWidth=6.5*Lg+2;x.beginPath();x.moveTo(k[0]-1,k[1]);x.lineTo(k[0]+7*s,k[1]+1);x.stroke();x.strokeStyle=sh;x.lineWidth=6.5*Lg;x.beginPath();x.moveTo(k[0]-1,k[1]);x.lineTo(k[0]+7*s,k[1]+1);x.stroke();   // shoe
+    if(!flash){x.strokeStyle=shade(acc,.5);x.lineWidth=1.5;x.lineCap='butt';x.beginPath();x.moveTo(k[0]-3,k[1]+3*Lg);x.lineTo(k[0]+8*s,k[1]+3*Lg+1);x.stroke()}};
+  const arm=(a0,a1,k0)=>{const cu=k0<1?dark(up):col(up),cs=k0<1?dark(skin):col(skin);let k=seg(sx,sy+1,a0,14*s,7.2*A*k0,5.6*A*k0,1.6*A,cu,1);const el=k;k=seg(k[0],k[1],a0+a1,13*s,5.9*A*k0,4.3*A*k0,1.3*A,cs,-1);knob(el[0],el[1],2.6*A*k0,cu);
+    const a=(a0+a1)*rad,wx=k[0]-Math.sin(a)*3.2*s,wy=k[1]-Math.cos(a)*3.2*s;x.lineCap='butt';x.strokeStyle=flash||(k0<1?shade(acc,.7):acc);x.lineWidth=4.9*A*k0;x.beginPath();x.moveTo(wx,wy);x.lineTo(k[0],k[1]);x.stroke();   // wrist wrap
+    ball(k[0]+Math.sin(a)*1.5,k[1]+Math.cos(a)*1.5,3.5*A*k0,cs);if(!flash){x.strokeStyle=shade(skin,.6);x.lineWidth=1;x.beginPath();x.arc(k[0]+Math.sin(a)*1.5,k[1]+Math.cos(a)*1.5,2*A*k0,a-.2,a+2.2);x.stroke()}x.lineCap='round'};   // fist with a knuckle line
+  leg(p.lB[0],p.lB[1],dark(pants),.92);arm(p.aB[0],p.aB[1],.9);
+  {const nx=Math.cos(la),ny=Math.sin(la),hw=5.6*Math.sqrt(Ch)+1.2,cw=7.8*Ch+1,lat=6.8*Ch,pt=(t,o)=>[sx*t+nx*o,-2+(sy+2)*t+ny*o];
+    const F=[[0,hw],[.34,hw*.86],[.6,cw],[.84,cw*.98],[1,cw*.62]],B=[[1,-lat*.7],[.74,-lat],[.36,-hw*.82],[0,-hw]];
+    const path=()=>{x.beginPath();F.concat(B).forEach((q,i)=>{const r=pt(q[0],q[1]);i?x.lineTo(r[0],r[1]):x.moveTo(r[0],r[1])});x.closePath()};
+    x.lineJoin='round';path();x.strokeStyle=OUT;x.lineWidth=3;x.stroke();x.fillStyle=col(top);x.fill();
+    if(!flash){x.save();path();x.clip();x.fillStyle=shade(top,.74);x.beginPath();[[1.05,-lat],[1.05,-lat*.25],[.5,-hw*.1],[-.05,-hw*.2],[-.05,-lat*1.2]].forEach((q,i)=>{const r=pt(q[0],q[1]);i?x.lineTo(r[0],r[1]):x.moveTo(r[0],r[1])});x.fill();   // shadow down the back
+      x.strokeStyle=shade(top,.62);x.lineWidth=1.2;x.lineCap='round';let a=pt(.6,cw*.98),c2=pt(.55,cw*.5),e=pt(.63,cw*.08);x.beginPath();x.moveTo(a[0],a[1]);x.quadraticCurveTo(c2[0],c2[1],e[0],e[1]);x.stroke();   // under the chest
+      x.lineWidth=1;for(const t of [.16,.3,.44]){a=pt(t,hw*.8);e=pt(t+.01,hw*.12);x.beginPath();x.moveTo(a[0],a[1]);x.lineTo(e[0],e[1]);x.stroke()}a=pt(.5,hw*.42);e=pt(.08,hw*.4);x.beginPath();x.moveTo(a[0],a[1]);x.lineTo(e[0],e[1]);x.stroke();   // stomach
+      x.strokeStyle=shade(top,1.25);x.lineWidth=1.4;a=pt(.8,cw*.72);e=pt(.68,cw*.8);x.beginPath();x.moveTo(a[0],a[1]);x.lineTo(e[0],e[1]);x.stroke();x.restore()}
+    const b0=pt(.02,hw+.5),b1=pt(.02,-hw-.5);x.strokeStyle=col(acc);x.lineWidth=3.2;x.lineCap='butt';x.beginPath();x.moveTo(b0[0],b0[1]);x.lineTo(b1[0],b1[1]);x.stroke();x.lineCap='round';   // belt
+    ball(0,1,hw*.78,col(pants))}   // hips
+  leg(p.lF[0],p.lF[1],col(pants),1);
   const ha=(p.lean+p.head)*rad,Hd=ch?headOf(ch):null,nl=4*s;
-  if(Hd&&Hd.ok){limb(sx,sy+1,180-(p.lean+p.head),nl+2,Math.min(9,5.2*A),col(skin))}   // neck, in the head's own skin colour
-  ball(sx,sy+1,3.6*A,col(up));k=limb(sx,sy+1,p.aF[0],14*s,6*A,col(up));k=limb(k[0],k[1],p.aF[0]+p.aF[1],13*s,5.5*A,col(skin));ball(k[0],k[1],4.2*A,col(acc));
+  if(Hd&&Hd.ok){seg(sx-1.5,sy+2,180-(p.lean+p.head)+8,nl+3,Math.min(11,6.4*A),Math.min(8,4.8*A),0,col(skin),1)}   // neck, thick at the shoulders, in the head's own skin colour
+  ball(sx,sy+1,3.9*A,col(up));if(!flash){x.strokeStyle=shade(up,1.22);x.lineWidth=1;x.beginPath();x.arc(sx,sy+1,2.6*A,3.6,5.2);x.stroke()}   // shoulder
+  arm(p.aF[0],p.aF[1],1);
   if(Hd&&Hd.ok){const im=Hd.img;x.save();x.translate(sx,sy);x.rotate(ha);x.imageSmoothingEnabled=false;if(flash)x.filter='brightness(3) saturate(.2)';x.drawImage(im,-Math.round(im.width/2),-Math.round(nl)-im.height+3);x.filter='none';x.restore()}   // pixel-art head: its open bottom edge sits on the neck
   if(!(Hd&&Hd.ok)){const hr=7.5*b.head*s,hcx=sx+Math.sin(ha)*(hr+3),hcy=sy-Math.cos(ha)*(hr+3);x.fillStyle=OUT;x.beginPath();x.arc(hcx,hcy,hr+1,0,7);x.fill();x.fillStyle=col(skin);x.beginPath();x.arc(hcx,hcy,hr,0,7);x.fill();
     x.fillStyle=col(hair);x.beginPath();x.arc(hcx-1,hcy-2,hr,Math.PI*.95,Math.PI*1.95);x.fill();x.fillStyle=col(acc);x.fillRect(hcx-hr,hcy-2,hr*2,2);x.fillStyle=OUT;x.fillRect(hcx+hr*.35,hcy,2,2)}
@@ -540,7 +586,7 @@ function downloadSheet(ch,palI){const a=document.createElement('a');a.href=expor
 function injectStyle(){if(typeof document==='undefined'||document.getElementById('fg-style'))return;const st=document.createElement('style');st.id='fg-style';st.textContent='.fg-screen{position:relative}.fg-quiz{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3%;padding:3% 4%;color:#fff;text-align:center;font-family:system-ui,sans-serif}.fg-quiz[hidden]{display:none}.fg-q-who{font:800 clamp(9px,1.5vw,14px)/1 monospace;letter-spacing:.12em;color:#ffc800;text-transform:uppercase}.fg-q-text{font-weight:800;font-size:clamp(16px,3.4vw,34px);line-height:1.15}.fg-q-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:min(94%,660px)}.fg-q-opts button{min-height:clamp(34px,6vw,54px);padding:4px 10px;border-radius:12px;border:2px solid rgba(255,255,255,.3);background:rgba(27,31,59,.9);color:#fff;font-weight:700;font-size:clamp(12px,2vw,20px);cursor:pointer;touch-action:manipulation}.fg-q-opts button:not(:disabled):hover{border-color:#ffc800}.fg-q-opts button:disabled{opacity:.7;cursor:default}.fg-q-opts kbd{display:inline-block;min-width:1.5em;margin-right:8px;padding:1px 4px;border-radius:5px;background:rgba(255,255,255,.16);font:700 .72em monospace}.fg-q-bar{width:min(94%,660px);height:8px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}.fg-q-bar i{display:block;height:100%;background:#ffc800}';document.head.append(st)}
 function mount(host,cfg){
   host.innerHTML='<div class="fg"><div class="fg-screen"><canvas width="'+W+'" height="'+H+'" class="fg-cv"></canvas><div class="fg-quiz" hidden><div class="fg-q-who"></div><div class="fg-q-text"></div><div class="fg-q-opts"></div><div class="fg-q-bar"><i></i></div></div></div><div class="fg-side"></div><div class="fg-touch" hidden><div class="fg-pad"><button data-b="'+U+'" class="u">▲</button><button data-b="'+L+'" class="l">◀</button><button data-b="'+R+'" class="r">▶</button><button data-b="'+D+'" class="d">▼</button></div><div class="fg-btns"><button data-b="'+LP+'">LP</button><button data-b="'+MP+'">MP</button><button data-b="'+HP+'">HP</button><button data-b="'+LK+'">LK</button><button data-b="'+MK+'">MK</button><button data-b="'+HK+'">HK</button></div></div></div>';
-  injectStyle();if(cfg.quiz===undefined)cfg.quiz=true;   // the study-question Super Art is on unless you pass quiz:false
+  injectStyle();ready();if(cfg.quiz===undefined)cfg.quiz=true;   // the study-question Super Art is on unless you pass quiz:false
   const root=host.firstChild,cv=root.querySelector('canvas'),x=cv.getContext('2d'),side=root.querySelector('.fg-side');x.imageSmoothingEnabled=false;
   const G=newGame(cfg);const AI=[cfg.p1.cpu?makeAI(cfg.p1.cpu):null,cfg.p2.cpu?makeAI(cfg.p2.cpu):null],dT={};
   const keys=new Set(),touch=new Set();let alive=true,raf=0,last=0,acc=0,paused=false,ended=false;
@@ -580,7 +626,8 @@ function mount(host,cfg){
     if(S){const d=S.def,fr=spriteFrame(G,f,S.anims),sc0=(76*f.c.body.h)/d.standH,sc=Math.abs(sc0-1)<.03?1:sc0;x.save();x.translate(Math.round(f.x-G.cam)+jit,Math.round(GY-f.y));x.scale(f.face*sc,sc);   // feet (anchor) sit on the floor line; flipped when facing left
       if(flash)x.filter='brightness(3) saturate(.2)';else if(S.tint)x.filter='hue-rotate('+(S.tint*120)+'deg)';
       x.drawImage(S.img,fr.col*d.frameW,fr.row*d.frameH,d.frameW,d.frameH,-d.anchorX,-d.anchorY,d.frameW,d.frameH);x.restore()}
-    else{const tgt=poseOf(G,f),snap=f.st==='attack'&&f.f>f.mv.su?.7:f.st==='hit'||f.st==='parry'?.8:.34;f.pose=blendPose(f.pose,tgt,G.hitstop>0?0:snap);
+    else{const tgt=livePose(G,f),snap=f.st==='attack'?.75:f.st==='hit'||f.st==='parry'||f.st==='block'?.7:.4;f.pose=blendPose(f.pose,tgt,G.hitstop>0&&f.pose?0:snap);   // a touch of smoothing so one state flows into the next
+      
       drawRig(x,f.c,f.pal,f.pose,f.x-G.cam+jit,GY-f.y,f.face,(f.st==='down'||f.st==='ko')&&f.y<=0?'lie':f.y>0?'air':'ground',flash,f.ch)}
     const s=f.c.body.h;
     if(f.st==='attack'&&f.mvLabel&&f.f<46)txt(f.mvLabel.toUpperCase(),clamp(f.x-G.cam,50,W-50),Math.max(44,GY-f.y-112*s),6,f.mv.sup?'#ffe066':'#fff','center');
