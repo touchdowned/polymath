@@ -1519,6 +1519,73 @@ let SHELL_PAGE='home';
 function animIn(el,cls){if(!el)return;el.classList.remove(cls);void el.offsetWidth;el.classList.add(cls);clearTimeout(el._anim);el._anim=setTimeout(()=>el.classList.remove(cls),400)}
 const isGuest=()=>!!(window.desk.account&&window.desk.account.guest&&window.desk.account.guest());
 function guestWall(){if(window.desk.account&&window.desk.account.nudge)window.desk.account.nudge();else toast('Make a free account to use that.')}
+/* ---- Home scene: the PolyMath guy on a horse, jumping textbooks. Built from boxes with three.js, loaded only when Home opens. ---- */
+const RIDER={el:null,ready:false,failed:false,raf:0};
+const RIDER_LINES=['Neigh means study.','This horse has a higher IQ than me.','Giddy up, chapter 2.','I ride for the streak.','Horsepower: 1. Brainpower: pending.','He only eats flashcards.','We jump books, we do not read them. Kidding. Read them.','The pencil is for jousting procrastination.','Faster. The daily boss is getting away.','He failed the SAT. He is a horse.','Stirrups are just geometry for feet.','No horses were tutored in the making of this app.'];
+function riderAttach(slot){if(!slot||RIDER.failed)return;
+  if(!RIDER.el){const el=RIDER.el=document.createElement('div');el.className='rider';el.innerHTML='<canvas aria-hidden="true"></canvas><div class="rider-say" hidden></div><div class="rider-hud"><b>0</b> books jumped</div><button class="rider-tap" aria-label="Make the horse jump"></button>';riderBoot()}
+  slot.replaceWith(RIDER.el);if(RIDER.ready)RIDER.wake()}
+async function riderBoot(){let T;try{T=await import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js')}catch(e){RIDER.failed=true;RIDER.el.remove();return}
+  const el=RIDER.el,cv=el.querySelector('canvas');let rn;try{rn=new T.WebGLRenderer({canvas:cv,antialias:true,alpha:true})}catch(e){RIDER.failed=true;el.remove();return}
+  rn.setPixelRatio(Math.min(2,devicePixelRatio||1));const scene=new T.Scene(),cam=new T.PerspectiveCamera(32,2,.1,100);
+  scene.add(new T.HemisphereLight(0xffffff,0x8a8f99,1.15));const sun=new T.DirectionalLight(0xffffff,1.4);sun.position.set(-3,6,5);scene.add(sun);
+  const mat=c=>new T.MeshLambertMaterial({color:c}),box=(w,h,d,c,x=0,y=0,z=0)=>{const m=new T.Mesh(new T.BoxGeometry(w,h,d),typeof c==='number'?mat(c):c);m.position.set(x,y,z);return m};
+  const COAT=mat(0x9a5b2e),DARK=mat(0x4a2a14),HOOF=mat(0x2b2118),HOOD=mat(0xffc800),JEAN=mat(0x2f4fd0);
+  // horse
+  const horse=new T.Group();scene.add(horse);const body=new T.Group();horse.add(body);body.position.y=1.25;
+  body.add(box(1.9,.72,.62,COAT));body.add(box(.5,.5,.6,COAT,-.95,.02,0));
+  const neck=new T.Group();neck.position.set(.85,.3,0);neck.rotation.z=-.55;body.add(neck);neck.add(box(.42,.95,.44,COAT,0,.42,0));neck.add(box(.14,.8,.2,DARK,-.26,.5,0));
+  const head=new T.Group();head.position.set(0,.92,0);head.rotation.z=.95;neck.add(head);head.add(box(.44,.44,.42,COAT));head.add(box(.5,.3,.34,COAT,.38,-.06,0));head.add(box(.16,.14,.36,DARK,.6,-.1,0));
+  head.add(box(.1,.2,.08,COAT,-.12,.3,.14));head.add(box(.1,.2,.08,COAT,-.12,.3,-.14));
+  const eyeW=mat(0xffffff),eyeB=mat(0x111111);[-1,1].forEach(s=>{head.add(box(.14,.14,.02,eyeW,.08,.06,.215*s));head.add(box(.07,.07,.03,eyeB,.11,.05,.22*s))});
+  const tail=new T.Group();tail.position.set(-1.2,.25,0);body.add(tail);tail.add(box(.16,.75,.16,DARK,0,-.3,0));
+  const legs=[[.72,.2],[.72,-.2],[-.78,.2],[-.78,-.2]].map(([x,z])=>{const g=new T.Group();g.position.set(x,-.3,z);body.add(g);g.add(box(.2,.56,.2,COAT,0,-.28,0));const low=new T.Group();low.position.y=-.56;g.add(low);low.add(box(.17,.46,.17,COAT,0,-.23,0));low.add(box(.2,.12,.2,HOOF,0,-.5,0));return{g,low}});
+  // rider: big-headed mascot with a pencil lance
+  const rider=new T.Group();rider.position.set(-.05,.36,0);body.add(rider);
+  rider.add(box(.5,.62,.42,HOOD,0,.36,0));[-1,1].forEach(s=>{rider.add(box(.2,.5,.18,JEAN,.12,-.08,.36*s));rider.add(box(.18,.16,.3,HOOF,.2,-.36,.38*s))});
+  const armL=new T.Group();armL.position.set(.1,.56,.27);rider.add(armL);armL.add(box(.44,.15,.15,HOOD,.2,-.08,0));
+  const armR=new T.Group();armR.position.set(.1,.56,-.27);rider.add(armR);armR.add(box(.44,.15,.15,HOOD,.2,-.08,0));
+  const lance=new T.Group();lance.position.set(.42,-.1,0);lance.rotation.z=.16;armL.add(lance);
+  const cyl=(r,h,c)=>{const m=new T.Mesh(new T.CylinderGeometry(r,r,h,8),mat(c));m.rotation.z=-Math.PI/2;return m};
+  const shaft=cyl(.07,2.1,0xffc800);shaft.position.x=.55;lance.add(shaft);const tip=new T.Mesh(new T.ConeGeometry(.07,.26,8),mat(0xf0d2a8));tip.rotation.z=-Math.PI/2;tip.position.x=1.73;lance.add(tip);
+  const lead=new T.Mesh(new T.ConeGeometry(.03,.1,8),mat(0x222222));lead.rotation.z=-Math.PI/2;lead.position.x=1.83;lance.add(lead);const era=cyl(.075,.16,0xff7aa8);era.position.x=-.58;lance.add(era);
+  const face=new T.Sprite(new T.SpriteMaterial({color:0xffc800}));face.scale.set(1.15,1.15,1);face.position.set(.02,1.2,0);rider.add(face);
+  new T.TextureLoader().load('assets/logo.png',tx=>{tx.colorSpace=T.SRGBColorSpace;face.material=new T.SpriteMaterial({map:tx});face.scale.set(1.3,1.3,1);draw()},undefined,()=>{});
+  const shadow=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.16}));shadow.rotation.x=-Math.PI/2;shadow.position.y=.011;shadow.scale.set(1.25,.42,1);scene.add(shadow);
+  // world: ground, passing tufts, clouds, textbooks to jump
+  const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim()||'#888';
+  const ground=new T.Mesh(new T.PlaneGeometry(80,7),new T.MeshLambertMaterial({color:0x888888}));ground.rotation.x=-Math.PI/2;scene.add(ground);
+  const tufts=Array.from({length:14},(_,i)=>{const m=box(.12,.1+Math.random()*.14,.12,0x3fa35c,-9+i*1.4,.06,(Math.random()-.5)*3.6);scene.add(m);return m});
+  const clouds=Array.from({length:4},(_,i)=>{const g=new T.Group();const cm=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.85});g.add(box(1.3,.34,.3,cm));g.add(box(.7,.3,.3,cm,.2,.26,0));g.position.set(-7+i*4.6,3.5+(i%2)*.6,-3);scene.add(g);return g});
+  const BOOKC=[0x3d63f5,0xe5484d,0x12a67a,0x7a4fd6,0xf59e0b];const books=[];
+  const spawn=x=>{const g=new T.Group(),n=1+Math.floor(Math.random()*3);for(let i=0;i<n;i++){const b=box(.62,.17,.46,BOOKC[Math.floor(Math.random()*5)],(Math.random()-.5)*.08,.085+i*.17,0);b.rotation.y=(Math.random()-.5)*.5;g.add(b);g.add(box(.56,.11,.42,0xf4f1e8,b.position.x+.03,b.position.y,0))}g.position.set(x,0,0);g.userData={h:n*.17,done:false};scene.add(g);books.push(g)};
+  spawn(9);spawn(17);
+  const theme=()=>{const dark=document.documentElement.dataset.theme==='dark'||(document.documentElement.dataset.theme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);ground.material.color.set(dark?0x24402c:0xbfe3b4);tufts.forEach(m=>m.material.color.set(dark?0x3c7a4c:0x4fae66));clouds.forEach(c=>c.children.forEach(m=>{m.material.opacity=dark?.25:.9}))};
+  const S={t:0,y:0,vy:0,jumps:0,count:0,tilt:0,tiltTo:0,boost:0,last:0,sayT:0};
+  const size=()=>{const w=el.clientWidth||600,h=el.clientHeight||220;rn.setSize(w,h,false);cam.aspect=w/h;const z=cam.aspect<1.6?12.5:10.5;S.z=z;cam.position.set(.3+S.tilt*1.6,2.1,z);cam.lookAt(.3,1.95,0);cam.updateProjectionMatrix()};
+  const pace=()=>{let f=1;try{const g=profile().mgoal||100;f=1+Math.min(1.2,todayMP()/g)}catch(e){}return f+S.boost};
+  const pose=dt=>{const sp=pace(),k=S.t*9*Math.min(1.6,sp);const air=S.y>.02;
+    legs.forEach((L,i)=>{const ph=k+[0,.9,Math.PI,Math.PI+.9][i];if(air){L.g.rotation.z=i<2?1.0:-1.0;L.low.rotation.z=i<2?-1.5:.9}else{L.g.rotation.z=Math.sin(ph)*.85;L.low.rotation.z=Math.max(0,-Math.cos(ph))*-1.1}});
+    body.position.y=1.25+S.y+(air?0:Math.abs(Math.sin(k))*.09);body.rotation.z=air?S.vy*.05:Math.sin(k)*.035;neck.rotation.z=-.55+Math.sin(k+.6)*.07;tail.rotation.z=-.5+Math.sin(k*1.2)*.3-(air?.5:0);
+    rider.position.y=.36+Math.max(0,Math.sin(k+.5))*.05;face.position.y=1.2+Math.sin(k+1.1)*.05;face.material.rotation=Math.sin(k*.5)*.07+(air?-.2:0);armR.rotation.z=air?1.9:Math.sin(k)*.12;lance.rotation.z=.16+Math.sin(k)*.03;
+    shadow.scale.set(1.25/(1+S.y*.5),.42/(1+S.y*.5),1);shadow.material.opacity=.16/(1+S.y);
+    const dx=dt*3.4*sp;tufts.forEach(m=>{m.position.x-=dx;if(m.position.x<-10)m.position.x+=19.6});clouds.forEach(c=>{c.position.x-=dx*.12;if(c.position.x<-10)c.position.x+=20});
+    for(const b of books){b.position.x-=dx;if(!b.userData.done&&b.position.x<1.9&&b.position.x>.6&&S.y<.05&&S.vy<=0)jump(false);
+      if(!b.userData.done&&b.position.x<-1.2){b.userData.done=true;S.count++;el.querySelector('.rider-hud b').textContent=S.count}
+      if(b.position.x<-9){scene.remove(b);books.splice(books.indexOf(b),1);spawn(9+Math.random()*7);break}}
+    if(air||S.vy>0){S.vy-=dt*15;S.y+=S.vy*dt;if(S.y<=0){S.y=0;S.vy=0}}
+    S.boost=Math.max(0,S.boost-dt*.5);S.tilt+=(S.tiltTo-S.tilt)*Math.min(1,dt*4);cam.position.x=.3+S.tilt*1.6;cam.lookAt(.3,1.95,0)};
+  const draw=()=>rn.render(scene,cam);
+  const jump=user=>{if(S.y<.05){S.vy=user?6.6:5.6}if(user){S.boost=Math.min(1.4,S.boost+.5);say()}};
+  const say=()=>{const b=el.querySelector('.rider-say');let i;do{i=Math.floor(Math.random()*RIDER_LINES.length)}while(i===S.lastLine&&RIDER_LINES.length>1);S.lastLine=i;b.textContent=RIDER_LINES[i];b.hidden=false;b.classList.remove('pop');void b.offsetWidth;b.classList.add('pop');clearTimeout(S.sayT);S.sayT=setTimeout(()=>{b.hidden=true},2600);try{sfx('hit')}catch(e){}};
+  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const loop=ts=>{RIDER.raf=0;if(!el.isConnected||!el.offsetParent||document.hidden)return;const dt=Math.min(.05,(ts-(S.last||ts))/1000);S.last=ts;S.t+=dt;pose(dt);draw();RIDER.raf=requestAnimationFrame(loop)};
+  RIDER.wake=()=>{theme();size();if(still){pose(0);draw();return}S.last=0;if(!RIDER.raf)RIDER.raf=requestAnimationFrame(loop)};
+  el.querySelector('.rider-tap').onclick=()=>{jump(true);if(still){pose(0);draw()}};
+  el.addEventListener('pointermove',e=>{const r=el.getBoundingClientRect();S.tiltTo=((e.clientX-r.left)/r.width-.5)*2});el.addEventListener('pointerleave',()=>{S.tiltTo=0});
+  new ResizeObserver(()=>{size();if(still)draw()}).observe(el);document.addEventListener('visibilitychange',()=>{if(!document.hidden&&el.isConnected)RIDER.wake()});
+  new MutationObserver(()=>{theme();if(still)draw()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  RIDER.ready=true;RIDER.S=S;RIDER.wake()}
 function openMore(){document.querySelectorAll('.more-sheet').forEach(x=>x.remove());const box=document.createElement('div');box.className='more-sheet';
   const rows=[['notes','Notes','Get quizzed on your class notes'],['activity','Activity','Streak, accuracy and reviews'],['profile','Profile','Account, books and question banks']];
   box.innerHTML='<div class="more-card" role="dialog" aria-label="More"><div class="more-list">'+rows.map(r=>'<button data-go="'+r[0]+'">'+ICON[r[0]]+'<b>'+r[1]+'</b><span>'+r[2]+'</span></button>').join('')+'</div><div class="more-list"><button data-act="set"><b>Settings</b><span>AI engine and API keys</span></button><button data-act="theme"><b>'+((document.documentElement.dataset.theme==='dark'||(document.documentElement.dataset.theme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches))?'Light mode':'Dark mode')+'</b></button>'+(document.querySelector('.get-app')?'<button data-act="app"><b>Get the app</b><span>Install PolyMath on this device</span></button>':'')+'</div></div>';
@@ -2384,16 +2451,16 @@ const HOME_FC={scroll:null};
 async function renderShellHome(){const p=profile();const el=$('pg-home');COURSE.due=await dueReviews();
   const items=await homeCourses();const tc=todayMP(),goal=p.mgoal||100,st=streakDays();
   if(!items.length){const FEAT=[['learn','Learn','Your textbook, split into short lessons with questions after each section.'],['practice','Practice','Timed tests and endless drills from SAT, ASVAB, MCAT, Bar and AP Calc question banks.'],['iq','Arena','1v1 matches against friends, a daily written challenge and co-op boss raids. Works without a book.'],['notes','Notes','Upload class notes and get quizzed on them.'],['activity','Activity','Your streak, accuracy and what to review next.']];
-    el.innerHTML='<section class="start"><img src="assets/logo.png" alt=""><div><h1>'+(p.name?esc2(p.name)+', start':'Start')+' with a textbook</h1><p>Add a PDF of a book you\'re studying. PolyMath splits it into lessons, quizzes you as you read and tracks what you\'ve mastered.</p><div class="row"><button class="btn big solid" id="obBook">Add a textbook PDF</button><button class="btn big" id="obBank">Add an SAT question bank</button></div><p class="start-alt">Nothing to upload? <button class="linkbtn" id="obArena">Play an Arena match</button> instead.</p></div></section>'+
+    el.innerHTML='<div id="riderSlot"></div><section class="start"><img src="assets/logo.png" alt=""><div><h1>'+(p.name?esc2(p.name)+', start':'Start')+' with a textbook</h1><p>Add a PDF of a book you\'re studying. PolyMath splits it into lessons, quizzes you as you read and tracks what you\'ve mastered.</p><div class="row"><button class="btn big solid" id="obBook">Add a textbook PDF</button><button class="btn big" id="obBank">Add an SAT question bank</button></div><p class="start-alt">Nothing to upload? <button class="linkbtn" id="obArena">Play an Arena match</button> instead.</p></div></section>'+
       '<h2 class="sec-h">What\'s in PolyMath</h2><div class="feat-list">'+FEAT.map(f=>'<button class="feat-row" data-go="'+f[0]+'">'+ICON[f[0]]+'<b>'+f[1]+'</b><span>'+f[2]+'</span></button>').join('')+'</div>';
-    $('obBook').onclick=()=>$('addBookIn').click();$('obBank').onclick=()=>$('satFile').click();$('obArena').onclick=()=>shellGo('iq');el.querySelectorAll('.feat-row').forEach(b=>b.onclick=()=>shellGo(b.dataset.go));return}
+    riderAttach($('riderSlot'));$('obBook').onclick=()=>$('addBookIn').click();$('obBank').onclick=()=>$('satFile').click();$('obArena').onclick=()=>shellGo('iq');el.querySelectorAll('.feat-row').forEach(b=>b.onclick=()=>shellGo(b.dataset.go));return}
   const fk=ls.get('featured',null);let fi=items.findIndex(x=>x.key===fk);if(fi<0)fi=0;const f=items[fi];
   const studiedToday=(ls.get('activity',{})[dayKey()]||{});const keep=studiedToday.q||studiedToday.read;
   const sug=suggestions().filter(x=>!/^Continue course|^Pick up your book|^Continue lesson/.test(x.kind)).slice(0,3);const subs=subjectMastery();
   const toneOf=x=>{try{if(x.key.startsWith('sat'))return x.color;const w=WS.find(w=>x.key.includes(w.id));return w?bookTone(w):fieldOf(subjName(x.isub)).pal[0]||x.color}catch(e){return x.color}};
   const inkOn=c=>{const m=/^#?([0-9a-f]{6})$/i.exec(c||'');if(!m)return'#fff';const n=parseInt(m[1],16),L=(.299*(n>>16)+.587*((n>>8)&255)+.114*(n&255))/255;return L>.62?'#1a1a1a':'#fff'};
   items.forEach(x=>{x.color=toneOf(x)});const tone='--tone:'+f.color+';--tone-ink:'+inkOn(f.color);
-  el.innerHTML='<h1 class="home-hi">'+avatarHTML(40)+'<span>'+(p.name?'Welcome back, '+esc2(p.name):'Welcome back')+'</span></h1>'+
+  el.innerHTML='<div id="riderSlot"></div><h1 class="home-hi">'+avatarHTML(40)+'<span>'+(p.name?'Welcome back, '+esc2(p.name):'Welcome back')+'</span></h1>'+
    '<div class="home-chips"><button class="hc" id="hcPts">'+tc+' / '+goal+'<small>points</small></button><button class="hc" id="hcSt">'+st+'<span class="sc-fl'+(keep?' lit':'')+'">'+ICON.flame+'</span></button></div>'+
    '<div class="home-grid" style="'+tone+'">'+
     '<aside class="h-left">'+
@@ -2420,7 +2487,7 @@ async function renderShellHome(){const p=profile();const el=$('pg-home');COURSE.
   const tr=$('fcTrack');const centerOf=b=>b.offsetLeft+b.offsetWidth/2-tr.clientWidth/2;
   const pick=i=>{if(i<0||i>=items.length||i===fi)return;if(!HOME_FC.slide)HOME_FC.slide='slide-fade';HOME_FC.scroll=tr.scrollLeft;ls.set('featured',items[i].key);renderShellHome()};
   el.querySelectorAll('.fc-tab').forEach(b=>{b.title=items[+b.dataset.i].title;b.onclick=()=>pick(+b.dataset.i)});
-  $('fcPrev').onclick=()=>pick(fi-1);$('fcNext').onclick=()=>pick(fi+1);
+  riderAttach($('riderSlot'));$('fcPrev').onclick=()=>pick(fi-1);$('fcNext').onclick=()=>pick(fi+1);
   // hovering a subject switches to it (and its colour); on a phone you swipe
   if(matchMedia('(hover:hover) and (pointer:fine)').matches)el.querySelectorAll('.fc-tab').forEach(b=>{let t;b.onmouseenter=()=>{t=setTimeout(()=>pick(+b.dataset.i),160)};b.onmouseleave=()=>clearTimeout(t)});
   const hc=el.querySelector('.h-center');if(HOME_FC.slide){hc.classList.add(HOME_FC.slide);HOME_FC.slide=null}
@@ -4537,5 +4604,5 @@ function makeMiniCalc(host){const st={deg:ls.get('calcDeg',false),ans:0,hist:[]}
   return{focus:()=>{if(!matchMedia('(pointer:coarse)').matches)inp.focus()},eval:v=>calcEval(v,st)}}
 
 // for automated checks
-window.__pm={sampleProblems,cheer,logActivity,openShorts,addTextbook,shLines,shFindFig,shFigImg,shFigLabel,get WS(){return WS},get COURSE(){return COURSE},shSection,shDoneSecs,shProbOk,shStitch,get SH(){return SH},shSentences,shTerms,examLoad,examImport,get XS(){return XS},parseExamLines,idb,SAT,satLoadAll,startEndless,enStats,enQuality,get EN(){return EN},get S(){return S},renderBoard,floatClip,satPredictAll,enDue,enMistakes,satPlan,explainBack,raidOpen,mpOpen:id=>mpOpen(id),prettyMath,fmtMath,get TU(){return TU},renderChat,calcEval,calcFmt,get MT(){return MT},get BOSS(){return BOSS},get MATCH(){return MATCH},get MP(){return MP},iqFromPdfData};
+window.__pm={get RIDER(){return RIDER},sampleProblems,cheer,logActivity,openShorts,addTextbook,shLines,shFindFig,shFigImg,shFigLabel,get WS(){return WS},get COURSE(){return COURSE},shSection,shDoneSecs,shProbOk,shStitch,get SH(){return SH},shSentences,shTerms,examLoad,examImport,get XS(){return XS},parseExamLines,idb,SAT,satLoadAll,startEndless,enStats,enQuality,get EN(){return EN},get S(){return S},renderBoard,floatClip,satPredictAll,enDue,enMistakes,satPlan,explainBack,raidOpen,mpOpen:id=>mpOpen(id),prettyMath,fmtMath,get TU(){return TU},renderChat,calcEval,calcFmt,get MT(){return MT},get BOSS(){return BOSS},get MATCH(){return MATCH},get MP(){return MP},iqFromPdfData};
 })();
