@@ -25,10 +25,10 @@ const SRC=(typeof document!=='undefined'&&document.currentScript&&document.curre
 const ASSETS={
   base:'./assets/fighters/',
   fighters:{
-    ace: {sheets:['ace_sprites.png', 'ace_sprites_2.png', 'ace_sprites_3.png'], frameW:128,frameH:128,anchorX:64,anchorY:120,standH:76},
-    jab: {sheets:['jab_sprites.png', 'jab_sprites_2.png', 'jab_sprites_3.png'], frameW:128,frameH:128,anchorX:64,anchorY:120,standH:73},
-    tank:{sheets:['tank_sprites.png','tank_sprites_2.png','tank_sprites_3.png'],frameW:128,frameH:128,anchorX:64,anchorY:120,standH:85},
-    coach:{sheets:['coach_sprites.png','coach_sprites_2.png','coach_sprites_3.png'],frameW:128,frameH:128,anchorX:64,anchorY:120,standH:81}
+    ace:  {sheets:['ace_sprites.png',  'ace_sprites_2.png',  'ace_sprites_3.png'],  frameW:128,frameH:128,anchorX:64,anchorY:120,standH:76},
+    jab:  {sheets:['jab_sprites.png',  'jab_sprites_2.png',  'jab_sprites_3.png'],  frameW:128,frameH:128,anchorX:64,anchorY:120,standH:76},
+    tank: {sheets:['tank_sprites.png', 'tank_sprites_2.png', 'tank_sprites_3.png'], frameW:192,frameH:176,anchorX:96,anchorY:168,standH:104},
+    coach:{sheets:['coach_sprites.png','coach_sprites_2.png','coach_sprites_3.png'],frameW:144,frameH:144,anchorX:72,anchorY:136,standH:84}
   },
   /* Head pictures (the app's own characters). They are painted onto the built-in figure and baked into the template sheets.
      If you draw your own full sheets you do not need these. */
@@ -103,24 +103,32 @@ const HITSTOP={light:4,medium:5,heavy:6}; // freeze on impact
 const CANCEL_WINDOW=5;                  // frames after the active part in which a connected normal can still be cancelled
 
 const W=384,H=216,GY=178,STAGE=620,FPS=60;
-const U=1,D=2,L=4,R=8,LP=16,HP=32,LK=64,HK=128,BTN=LP|HP|LK|HK;
+const U=1,D=2,L=4,R=8,LP=16,HP=32,LK=64,HK=128,MP=256,MK=512,BTN=LP|MP|HP|LK|MK|HK,BT={LP,MP,HP,LK,MK,HK};   // six attack buttons: light, medium, heavy punch and kick
 const clamp=(x,a,b)=>x<a?a:x>b?b:x,lerp=(a,b,t)=>a+(b-a)*t,sign=x=>x<0?-1:1;
 
 /* ---------- move data: [startup, active, recovery] frames; lvl h=high m=mid l=low o=overhead t=throw ---------- */
 const M=(su,ac,re,dmg,stun,lvl,hb,o)=>Object.assign({su,ac,re,dmg,stun,lvl,hb,hs:HITSTOP.medium,hst:16,bst:11,push:3.2,meter:4},o||{});
-function normals(k){return{   // k: per-character scale {r:reach, d:damage, s:speed offset}
-  sLP:M(4+k.s,3,6,30*k.d,30,'h',[10,52,26*k.r,10],{hs:HITSTOP.light,hst:13,bst:9,cancel:1,pose:'jab',chain:1}),
-  sHP:M(8+k.s,4,17,95*k.d,90,'h',[10,50,36*k.r,14],{hs:HITSTOP.heavy,hst:23,bst:15,push:5,cancel:1,pose:'cross'}),
-  sLK:M(5+k.s,3,8,35*k.d,30,'m',[10,24,30*k.r,12],{hs:HITSTOP.light,hst:13,bst:9,cancel:1,pose:'lowk'}),
-  sHK:M(10+k.s,5,19,105*k.d,100,'h',[12,46,42*k.r,14],{hs:HITSTOP.heavy,hst:21,bst:15,push:5.5,cancel:1,pose:'roundhouse'}),
-  cLP:M(4+k.s,3,6,25*k.d,25,'m',[10,30,24*k.r,10],{hs:HITSTOP.light,hst:13,bst:9,cancel:1,pose:'cjab',chain:1,cr:1}),
-  cHP:M(7+k.s,5,20,90*k.d,90,'h',[6,50,22*k.r,34],{hs:HITSTOP.heavy,hst:20,bst:14,push:4,cancel:1,pose:'cupper',cr:1,aa:1}),
-  cLK:M(5+k.s,3,8,25*k.d,25,'l',[10,4,30*k.r,10],{hs:HITSTOP.light,hst:13,bst:9,cancel:1,pose:'clowk',cr:1}),
-  cHK:M(9+k.s,4,24,90*k.d,80,'l',[10,2,40*k.r,12],{hs:HITSTOP.heavy,hst:0,bst:14,push:4,pose:'sweep',cr:1,kd:1}),
-  jLP:M(4,8,0,40*k.d,40,'o',[6,22,22*k.r,16],{hs:HITSTOP.light,hst:13,bst:9,pose:'jpunch',air:1}),
-  jHP:M(6,6,0,85*k.d,80,'o',[6,16,28*k.r,22],{hs:HITSTOP.heavy,hst:19,bst:13,pose:'jpunch',air:1}),
-  jLK:M(4,10,0,40*k.d,40,'o',[4,10,26*k.r,16],{hs:HITSTOP.light,hst:13,bst:9,pose:'jkick',air:1}),
-  jHK:M(7,6,0,90*k.d,90,'o',[6,8,34*k.r,20],{hs:HITSTOP.heavy,hst:19,bst:13,pose:'jkick',air:1}),
+/* Every fighter has the full six-button set standing, crouching and jumping (18 normals), a leap attack and a throw.
+   k = that fighter's scale {r: reach, d: damage, s: speed offset in frames, t: throw range}. A fighter's `over` table changes single moves. */
+function normals(k){const Li={hs:HITSTOP.light,hst:13,bst:9},Me={hs:HITSTOP.medium,hst:17,bst:12,push:4},He={hs:HITSTOP.heavy,hst:22,bst:15,push:5},o=(a,b)=>Object.assign({},a,b);return{
+  sLP:M(4+k.s,3,6,30*k.d,30,'h',[10,52,26*k.r,10],o(Li,{cancel:1,pose:'jab',chain:1})),
+  sMP:M(6+k.s,3,10,65*k.d,60,'h',[10,50,31*k.r,12],o(Me,{cancel:1,pose:'cross'})),
+  sHP:M(8+k.s,4,17,95*k.d,90,'h',[10,50,36*k.r,14],o(He,{hst:23,cancel:1,pose:'cross'})),
+  sLK:M(5+k.s,3,8,35*k.d,30,'m',[10,24,30*k.r,12],o(Li,{cancel:1,pose:'lowk'})),
+  sMK:M(7+k.s,4,13,70*k.d,60,'h',[11,36,37*k.r,13],o(Me,{cancel:1,pose:'roundhouse'})),
+  sHK:M(10+k.s,5,19,105*k.d,100,'h',[12,46,42*k.r,14],o(He,{hst:21,push:5.5,cancel:1,pose:'roundhouse'})),
+  cLP:M(4+k.s,3,6,25*k.d,25,'m',[10,30,24*k.r,10],o(Li,{cancel:1,pose:'cjab',chain:1,cr:1})),
+  cMP:M(6+k.s,3,10,60*k.d,55,'m',[10,30,29*k.r,12],o(Me,{cancel:1,pose:'cjab',cr:1})),
+  cHP:M(7+k.s,5,20,90*k.d,90,'h',[6,50,22*k.r,34],o(He,{hst:20,bst:14,push:4,cancel:1,pose:'cupper',cr:1,aa:1})),
+  cLK:M(5+k.s,3,8,25*k.d,25,'l',[10,4,30*k.r,10],o(Li,{cancel:1,pose:'clowk',cr:1})),
+  cMK:M(7+k.s,3,14,65*k.d,55,'l',[10,4,37*k.r,10],o(Me,{cancel:1,pose:'clowk',cr:1})),
+  cHK:M(9+k.s,4,24,90*k.d,80,'l',[10,2,40*k.r,12],o(He,{hst:0,bst:14,push:4,pose:'sweep',cr:1,kd:1})),
+  jLP:M(4,8,0,40*k.d,40,'o',[6,22,22*k.r,16],o(Li,{pose:'jpunch',air:1})),
+  jMP:M(5,7,0,65*k.d,60,'o',[6,20,25*k.r,18],o(Me,{pose:'jpunch',air:1})),
+  jHP:M(6,6,0,85*k.d,80,'o',[6,16,28*k.r,22],o(He,{hst:19,bst:13,pose:'jpunch',air:1})),
+  jLK:M(4,10,0,40*k.d,40,'o',[4,10,26*k.r,16],o(Li,{pose:'jkick',air:1})),
+  jMK:M(5,8,0,65*k.d,60,'o',[-8,8,40*k.r,16],o(Me,{pose:'jkick',air:1})),            // reaches behind: the cross-up kick
+  jHK:M(7,6,0,90*k.d,90,'o',[6,8,34*k.r,20],o(He,{hst:19,bst:13,pose:'jkick',air:1})),
   uoh:M(15,4,12,45*k.d,50,'o',[8,34,26*k.r,26],{hs:HITSTOP.medium,hst:15,bst:8,pose:'leap',hop:1}),
   thr:M(2,2,22,0,0,'t',[6,30,24*k.t,30],{pose:'grab',throwDmg:130*k.d,throwStun:120})}}
 const SPEC={
@@ -151,35 +159,55 @@ const SUPER={
   rising:(p)=>M(2,26,34,p.dmg,30,'h',[2,26,26,56],{pose:'upper',rise:8.2,inv:20,hits:p.hits,hitGap:4,kd:1,launch:7.5,sup:1,freeze:34,hs:5,aa:1,push:.6}),
   flurry:(p)=>M(4,34,26,p.dmg,25,'h',[8,30,34,30],{pose:'cross',adv:3.2,inv:8,hits:p.hits,hitGap:Math.floor(30/p.hits),kd:1,launch:4.5,sup:1,freeze:34,hs:4,push:.4}),
   buster:(p)=>M(3,2,40,0,0,'t',[6,26,58,36],{pose:'grab',throwDmg:p.dmg*p.hits,throwStun:200,sup:1,freeze:34,cmd:1})};
-/* The roster. Each fighter is one of the app's own characters, with a move list modelled on a classic archetype:
-     ace   Boss     the logo                              fireball / uppercut / spin kick / side kick   (the all-rounder)
-     jab   Speed    the face you get for wrong answers    same family, faster, multi-hit                (the rushdown one)
-     tank  Stumper  the hard-question face                command grabs, clap, armoured charge          (the giant grappler)
-     coach Tutor    the tutor                             tackle, knee drop, headbutt, a wall Super     (the set-play one)
-   specs: which special each motion gives.  qcf = down, down-forward, forward.  qcb = down, down-back, back.  dp = forward, down, down-forward.  P punch, K kick. */
+/* The roster. Each fighter is one of the app's own characters, with the size, build and move list of a classic archetype:
+     ace   Boss     the logo                              the all-rounder: average height, athletic
+     jab   Speed    the face you get for wrong answers    the rushdown one: same size, quicker
+     coach Tutor    the tutor                             the set-play one: tall and heavily muscled
+     tank  Stumper  the hard-question face                the giant grappler: well over a head taller than anyone else
+   body: h height, w hurtbox width, chest / arm / leg thickness, head = size of the head picture.
+   specs: which special each motion gives.  qcf = down, down-forward, forward.  qcb = down, down-back, back.  dp = forward, down, down-forward.  P punch, K kick.
+   cmd:   command normals: hold a direction (f forward, b back, d down in the air) and press one button.
+   tcs:   target combos: press the buttons in order while each hit connects.
+   over:  changes to single normals for this fighter. */
 const CHARS={
-  ace:{name:'Boss',title:'The Logo',kind:'All-rounder',walk:1.75,back:1.3,jump:6.6,jx:2.1,hp:1000,stunMax:700,k:{r:1,d:1,s:0,t:1},body:{h:1,w:1,head:1},
-    specs:{qcfP:'fireball',dpP:'upper',qcbK:'tatsu',qcfK:'joudan'},names:{qcfP:'Paper Plane',dpP:'Highlighter Uppercut',qcbK:'Flashcard Flurry',qcfK:'Ruler Kick'},tc:['sLP','sHP'],
+  ace:{name:'Boss',title:'The Logo',kind:'All-rounder',walk:1.75,back:1.3,jump:6.6,jx:2.1,hp:1000,stunMax:700,k:{r:1,d:1,s:0,t:1},body:{h:1,w:1,chest:1.2,arm:1.15,leg:1.1,head:1},
+    specs:{qcfP:'fireball',dpP:'upper',qcbK:'tatsu',qcfK:'joudan'},names:{qcfP:'Paper Plane',dpP:'Highlighter Uppercut',qcbK:'Flashcard Flurry',qcfK:'Ruler Kick'},
+    cmd:[{dir:'f',btn:'MP',name:'Pencil Chop',mv:M(17,6,14,45,50,'o',[8,40,34,26],{hits:2,hitGap:3,pose:'overhand',hst:17,bst:11,push:1.4})},     // overhead, two hits
+         {dir:'f',btn:'HP',name:'Gut Check',mv:M(14,6,16,60,70,'h',[8,38,34,18],{hits:2,hitGap:3,pose:'cross',hst:23,bst:19,adv:1.4,push:1.6,hs:HITSTOP.heavy})}],   // two hits, safe on block
+    tcs:[['sHP','sHK']],
     sa:[{name:'Thesis Blast',kind:'beam',bar:110,stocks:2,dmg:62,hits:5},{name:'Rising Citation',kind:'rising',bar:150,stocks:1,dmg:62,hits:7},{name:'Shock Lecture',kind:'beam',bar:130,stocks:1,dmg:48,hits:5,stun:110}],
-    pal:[['#8d5a2b','#f4f4f0','#f4f4f0','#c92a2a','#1a1a1a'],['#8d5a2b','#2f4fd0','#2f4fd0','#ffc800','#1a1a1a'],['#8d5a2b','#1a1a1a','#1a1a1a','#12a67a','#1a1a1a']]},
-  jab:{name:'Speed',title:'The Wrong-Answer Face',kind:'Rushdown',walk:2.1,back:1.55,jump:6.5,jx:2.4,hp:980,stunMax:660,k:{r:.97,d:.97,s:-1,t:1},body:{h:.98,w:1.04,head:1},
-    specs:{qcfP:'fireball',dpP:'kupper',qcbK:'ktatsu'},names:{qcfP:'Sticky Note',dpP:'Eureka Uppercut',qcbK:'Caffeine Rush'},tc:['sLP','sLK','sHP'],
+    pal:[['#8a5a24','#f4f4f0','#f4f4f0','#c92a2a','#1a1a1a'],['#8a5a24','#2f4fd0','#2f4fd0','#ffc800','#1a1a1a'],['#8a5a24','#1a1a1a','#1a1a1a','#12a67a','#1a1a1a']]},
+  jab:{name:'Speed',title:'The Wrong-Answer Face',kind:'Rushdown',walk:2.1,back:1.55,jump:6.5,jx:2.4,hp:980,stunMax:660,k:{r:1,d:.97,s:-1,t:1},body:{h:1,w:1,chest:1.14,arm:1.1,leg:1.08,head:1,sleeve:1},
+    specs:{qcfP:'fireball',dpP:'kupper',qcbK:'ktatsu'},names:{qcfP:'Sticky Note',dpP:'Eureka Uppercut',qcbK:'Caffeine Rush'},
+    cmd:[{dir:'f',btn:'MK',name:'Quick Step',mv:M(11,4,14,60,60,'h',[12,32,40,14],{adv:2.6,pose:'roundhouse',hst:18,bst:13})},           // stepping kick
+         {dir:'b',btn:'MK',name:'Heel Note',mv:M(20,4,13,60,60,'o',[8,40,30,28],{pose:'overhand',hst:17,bst:11})},                      // overhead
+         {dir:'f',btn:'HK',name:'Axe Kick',mv:M(22,5,16,90,90,'o',[10,38,34,32],{pose:'overhand',hst:20,bst:13,hs:HITSTOP.heavy})}],    // slow, heavy overhead
+    tcs:[['sMP','sHP']],
     sa:[{name:'Cram Session',kind:'rising',bar:100,stocks:2,dmg:38,hits:9},{name:'Knockout Thesis',kind:'rising',bar:140,stocks:1,dmg:70,hits:6},{name:'Espresso Shots',kind:'flurry',bar:64,stocks:3,dmg:34,hits:6}],
-    pal:[['#6b4226','#3a4354','#1a1a1a','#c92a2a','#1a1a1a'],['#6b4226','#c92a2a','#f4f4f0','#ffc800','#1a1a1a'],['#6b4226','#7a4fd6','#1a1a1a','#f4f4f0','#1a1a1a']]},
-  tank:{name:'Stumper',title:'The Hard Question',kind:'Grappler',walk:1.25,back:.95,jump:5.9,jx:1.5,hp:1200,stunMax:820,k:{r:1.14,d:1.14,s:1,t:1.4},body:{h:1.12,w:1.36,head:1.05},
-    specs:{qcfP:'shoulder',qcbP:'palm',dpP:'lariat',qcbK:'cmdgrab',qcfK:'rungrab'},names:{qcfP:'Backpack Bash',qcbP:'Textbook Clap',dpP:'Pop Quiz Counter',qcbK:'All-Nighter Slam',qcfK:'Hallway Tackle'},tc:['sLP','sHK'],
+    pal:[['#98652f','#3a4354','#1a1a1a','#c92a2a','#1a1a1a'],['#98652f','#c92a2a','#f4f4f0','#ffc800','#1a1a1a'],['#98652f','#7a4fd6','#1a1a1a','#f4f4f0','#1a1a1a']]},
+  tank:{name:'Stumper',title:'The Hard Question',kind:'Giant grappler',walk:1.15,back:.9,jump:5.7,jx:1.45,hp:1250,stunMax:860,k:{r:1.32,d:1.2,s:2,t:1.5},body:{h:1.37,w:1.6,chest:2.05,arm:2.0,leg:1.85,head:1},
+    specs:{qcfP:'shoulder',qcbP:'palm',dpP:'lariat',qcbK:'cmdgrab',qcfK:'rungrab'},names:{qcfP:'Backpack Bash',qcbP:'Textbook Clap',dpP:'Pop Quiz Counter',qcbK:'All-Nighter Slam',qcfK:'Hallway Tackle'},
+    cmd:[{dir:'f',btn:'HP',name:'Book Drop',mv:M(19,5,21,125,130,'h',[8,30,54,36],{pose:'overhand',hst:25,bst:16,push:6,hs:HITSTOP.heavy})},    // huge two-handed swing
+         {dir:'d',btn:'HP',air:1,name:'Cannonball',mv:M(8,30,0,100,90,'o',[-16,-4,40,22],{pose:'airhit',air:1,hst:20,bst:14,hs:HITSTOP.heavy})}],   // falling body splash
+    tcs:[],
+    over:{sLP:{chain:0},cLP:{chain:0},sHP:{su:11,re:20},sHK:{su:13,re:22},cHK:{su:12,re:26},cHP:{su:9}},
     sa:[{name:'Final Exam Buster',kind:'buster',bar:150,stocks:1,dmg:95,hits:4},{name:'Heavy Reading',kind:'flurry',bar:110,stocks:2,dmg:52,hits:5},{name:'Curve Breaker',kind:'rising',bar:76,stocks:3,dmg:44,hits:5}],
-    pal:[['#f4f4f0','#f4f4f0','#3a4354','#1a1a1a','#1a1a1a'],['#f4f4f0','#c92a2a','#1a1a1a','#ffc800','#1a1a1a'],['#f4f4f0','#12a67a','#f4f4f0','#1a1a1a','#1a1a1a']]},
-  coach:{name:'Tutor',title:'The Assassin',kind:'Set-play',walk:1.6,back:1.2,jump:6.5,jx:2.0,hp:1050,stunMax:740,k:{r:1.06,d:1.05,s:0,t:1.05},body:{h:1.06,w:1.18,head:1},
-    specs:{qcfP:'fireball',dpP:'headbutt',qcfK:'tackle',qcbK:'knee'},names:{qcfP:'Red Pen',dpP:'Head Start',qcfK:'Office Hours Tackle',qcbK:'Deadline Drop'},tc:['sLP','sHP'],
+    pal:[['#f1f1ee','#f1f1ee','#3a4354','#1a1a1a','#1a1a1a'],['#f1f1ee','#c92a2a','#1a1a1a','#ffc800','#1a1a1a'],['#f1f1ee','#12a67a','#f4f4f0','#1a1a1a','#1a1a1a']]},
+  coach:{name:'Tutor',title:'The Assassin',kind:'Set-play',walk:1.6,back:1.2,jump:6.5,jx:2.0,hp:1050,stunMax:740,k:{r:1.1,d:1.06,s:0,t:1.05},body:{h:1.11,w:1.25,chest:1.65,arm:1.6,leg:1.4,head:1},
+    specs:{qcfP:'fireball',dpP:'headbutt',qcfK:'tackle',qcbK:'knee'},names:{qcfP:'Red Pen',dpP:'Head Start',qcfK:'Office Hours Tackle',qcbK:'Deadline Drop'},
+    cmd:[{dir:'f',btn:'MP',name:'Pointer Jab',mv:M(9,4,14,70,70,'h',[10,46,36,14],{adv:2,pose:'cross',cancel:1,hst:18,bst:13})},          // stepping punch
+         {dir:'f',btn:'MK',name:'Desk Kick',mv:M(12,4,15,75,70,'h',[12,28,42,14],{adv:2.2,pose:'lowk',hst:18,bst:13})},                   // stepping kick
+         {dir:'f',btn:'HP',name:'Gavel',mv:M(19,5,17,95,100,'o',[8,40,34,32],{pose:'overhand',hst:20,bst:13,hs:HITSTOP.heavy})}],         // overhead
+    tcs:[['sLP','sMP']],
+    over:{cHP:{launch:6.2,kd:1,hst:0}},      // crouching heavy punch launches
     sa:[{name:'Lesson Plan',kind:'flurry',bar:100,stocks:2,dmg:42,hits:8},{name:'Final Grade',kind:'beam',bar:140,stocks:1,dmg:70,hits:5},{name:'Study Wall',kind:'aegis',bar:90,stocks:2,dmg:34,hits:6}],
-    pal:[['#6b4226','#f4f4f0','#3a2a1a','#c8742a','#1a1a1a'],['#6b4226','#1a1a1a','#1a1a1a','#c92a2a','#1a1a1a'],['#6b4226','#2f4fd0','#f4f4f0','#ffc800','#1a1a1a']]}};
-for(const c of Object.values(CHARS))c.moves=normals(c.k);
+    pal:[['#82563b','#f4f4f0','#3a2a1a','#c8742a','#1a1a1a'],['#82563b','#1a1a1a','#1a1a1a','#c92a2a','#1a1a1a'],['#82563b','#2f4fd0','#f4f4f0','#ffc800','#1a1a1a']]}};
+for(const c of Object.values(CHARS)){c.moves=normals(c.k);for(const n in (c.over||{}))Object.assign(c.moves[n],c.over[n]);for(const m of c.cmd)c.moves['cmd:'+m.name]=m.mv;c.tc=c.tcs[0]||[]}
 
 /* ---------- fighters ---------- */
 function newFighter(id,ch,saI,pal,x,face){const c=CHARS[ch];return{id,ch,c,sa:c.sa[saI],saI,pal,x,y:0,vx:0,vy:0,face,hp:c.hp,red:c.hp,stun:0,stunCool:0,meter:0,st:'idle',f:0,mv:null,hitN:0,lastHit:-99,connected:0,
   hstun:0,bstun:0,pHi:0,pLo:0,pCool:0,pSucc:0,inv:0,upInv:0,armor:0,air:false,jumped:0,airUsed:0,combo:0,comboT:0,scale:0,kd:0,dizzy:0,wins:0,hist:new Array(60).fill(0),raw:0,buf:[],cmd:null,
-  tap:{},tapUsed:{},live:0,thrower:null,throwT:0,flash:0,flashC:'',pose:null,walkT:0,highJ:0,short:0,tcI:0,adv:null,info:null,stats:{parry:0,hits:0}}}
+  tap:{},tapUsed:{},live:0,thrower:null,throwT:0,flash:0,flashC:'',pose:null,walkT:0,highJ:0,short:0,tcI:0,tcC:-1,adv:null,info:null,stats:{parry:0,hits:0}}}
 const fwd=f=>f.face>0?R:L,bck=f=>f.face>0?L:R;
 const held=(f,b,ago=0)=>(f.hist[ago]&b)!==0;
 const tapped=(f,b)=>f.tap[b]===f.live;
@@ -200,7 +228,7 @@ const canBlock=f=>!f.air&&(actionable(f)||f.st==='block');
 function spend(f,amt){if(f.meter<amt-.01)return false;f.meter-=amt;return true}
 function gain(f,amt){f.meter=Math.min(f.sa.bar*f.sa.stocks,f.meter+amt)}
 
-function tryCommands(G,f,fromCancel){const c=f.c,P=pressed(f,LP)||pressed(f,HP),K=pressed(f,LK)||pressed(f,HK),PP=pressed(f,LP|HP,4),KK=pressed(f,LK|HK,4);const ai=f.cmd;f.cmd=null;
+function tryCommands(G,f,fromCancel){const c=f.c,P=pressed(f,HP)||pressed(f,MP)||pressed(f,LP),K=pressed(f,HK)||pressed(f,MK)||pressed(f,LK),PP=pressed(f,LP|MP,4)||pressed(f,MP|HP,4)||pressed(f,LP|HP,4),KK=pressed(f,LK|MK,4)||pressed(f,MK|HK,4)||pressed(f,LK|HK,4);const ai=f.cmd;f.cmd=null;
   const doSpec=(key,ex,e)=>{const nm=c.specs[key];if(!nm)return false;if(ex&&!spend(f,f.sa.bar/2))ex=false;use(e);attack(f,SPEC[nm](ex),nm+(ex?' EX':''),(c.names&&c.names[key]||nm)+(ex?' EX':''));f.ex=ex;if(ex){f.flash=10;f.flashC='#ffe066'}return true};
   // super: double quarter-circle forward + punch
   if(((qcf2(f)&&P)||(ai&&ai.t==='super'))&&f.meter>=f.sa.bar&&!f.air){if(!fromCancel||(f.mv&&(f.mv.cancel||f.mv.spec)&&!f.mv.sup)){use(P);if(G.cfg.quiz){askQuiz(G,f);return true}spend(f,f.sa.bar);superArt(G,f);return true}}
@@ -228,8 +256,9 @@ function answerQuiz(G,choice){const q=G.quiz;if(!q)return false;G.quiz=null;cons
   return ok}
 function tryNormals(G,f){const c=f.c,cr=held(f,D);let e;
   if((e=pressed(f,LP|LK,3))){use(e);attack(f,c.moves.thr,'Throw');return true}
-  if((e=pressed(f,HP|HK,3))){use(e);attack(f,c.moves.uoh,'Leap attack');return true}
-  for(const [b,n] of [[HP,'HP'],[HK,'HK'],[LP,'LP'],[LK,'LK']]){if((e=pressed(f,b))){use(e);const nm=(cr?'c':'s')+n;attack(f,c.moves[nm],nm);f.tcI=(c.tc[0]===nm)?1:0;f.chainN=0;return true}}
+  if((e=pressed(f,MP|MK,3)||pressed(f,HP|HK,3))){use(e);attack(f,c.moves.uoh,'Leap attack','Leap attack');return true}
+  if(!cr)for(const m of c.cmd){if(m.air)continue;if(held(f,m.dir==='f'?fwd(f):bck(f))&&(e=pressed(f,BT[m.btn]))){use(e);attack(f,m.mv,(m.dir)+m.btn,m.name);f.tcI=0;f.chainN=0;return true}}   // command normals
+  for(const n of ['HP','HK','MP','MK','LP','LK']){if((e=pressed(f,BT[n]))){use(e);const nm=(cr?'c':'s')+n;attack(f,c.moves[nm],nm);f.tcC=c.tcs.findIndex(t=>t[0]===nm);f.tcI=f.tcC>=0?1:0;f.chainN=0;return true}}
   return false}
 
 function stepFighter(G,f,o){const c=f.c;f.f++;f.live++;if(f.pHi>0)f.pHi--;if(f.pLo>0)f.pLo--;if(f.pCool>0)f.pCool--;if(f.inv>0)f.inv--;if(f.upInv>0)f.upInv--;if(f.flash>0)f.flash--;if(f.pSucc>0)f.pSucc--;
@@ -252,7 +281,8 @@ function stepFighter(G,f,o){const c=f.c;f.f++;f.live++;if(f.pHi>0)f.pHi--;if(f.p
     if(held(f,B)){if(f.st!=='walk')start(f,'walk');f.x-=f.face*c.back;f.walkT-=c.back;break}
     if(f.st!=='idle')start(f,'idle');break}
   case'prejump':{if(!held(f,U))f.short=1;if(f.f>=4){const v=c.jump*(f.highJ?1.22:f.short&&!f.highJ?.74:1);f.vy=v;f.vx=f.jdir*f.face*c.jx*(f.highJ?1.15:1);f.air=true;f.airUsed=0;f.short=0;start(f,'air')}break}
-  case'air':{if(!f.airUsed){let e;for(const [b,n] of [[HP,'jHP'],[HK,'jHK'],[LP,'jLP'],[LK,'jLK']])if((e=pressed(f,b))){use(e);attack(f,c.moves[n],n);f.airUsed=1;break}}break}
+  case'air':{if(!f.airUsed){let e,did=0;for(const m of c.cmd)if(m.air&&held(f,D)&&(e=pressed(f,BT[m.btn]))){use(e);attack(f,m.mv,'j'+m.dir+m.btn,m.name);f.airUsed=1;did=1;break}
+      if(!did)for(const n of ['HP','HK','MP','MK','LP','LK'])if((e=pressed(f,BT[n]))){use(e);attack(f,c.moves['j'+n],'j'+n);f.airUsed=1;break}}break}
   case'dashF':{f.x+=f.face*(f.f<11?4.4:1.2);if(f.f>=15)start(f,'idle');break}
   case'dashB':{if(f.f<6){f.x-=f.face*4.6}else if(f.f<14)f.x-=f.face*1.6;if(f.f>=19)start(f,'idle');break}
   case'attack':{const mv=f.mv,t=f.f,act=t>mv.su&&t<=mv.su+mv.ac;
@@ -260,7 +290,7 @@ function stepFighter(G,f,o){const c=f.c;f.f++;f.live++;if(f.pHi>0)f.pHi--;if(f.p
     if(mv.proj&&t===mv.su+1){G.proj.push({own:f.id,x:f.x+f.face*(mv.proj.off||22),y:46,vx:f.face*mv.proj.vx,dmg:mv.proj.dmg,stun:mv.proj.stun,hits:mv.proj.hits,big:mv.proj.big||0,aegis:mv.proj.aegis||0,life:mv.proj.life||0,f:0,cool:0,sup:mv.sup||0});G.snd.push('whoosh')}
     // cancels: only after the move has touched the opponent, and only early
     if(f.connected&&t<=mv.su+mv.ac+CANCEL_WINDOW){if((mv.cancel||mv.spec)&&tryCommands(G,f,true))break;
-      const tc=c.tc;if(f.tcI>0&&f.tcI<tc.length){const nb={LP,HP,LK,HK}[tc[f.tcI].slice(1)],e=pressed(f,nb);if(e){use(e);const i=f.tcI;attack(f,Object.assign({},c.moves[tc[i]],{su:Math.max(3,c.moves[tc[i]].su-2),cancel:1}),'Target combo');f.tcI=i+1;break}}
+      const tc=c.tcs[f.tcC]||[];if(f.tcI>0&&f.tcI<tc.length){const nb=BT[tc[f.tcI].slice(1)],e=pressed(f,nb);if(e){use(e);const i=f.tcI;attack(f,Object.assign({},c.moves[tc[i]],{su:Math.max(3,c.moves[tc[i]].su-2),cancel:1}),'Target combo');f.tcI=i+1;break}}
       if(mv.chain){const e=pressed(f,LP);if(e&&f.chainN<2){use(e);const n=f.chainN+1,nm=f.mvName;attack(f,mv,nm);f.chainN=n;break}}}
     if(mv.air||mv.hop||mv.rise){if(!f.air&&t>mv.su){f.vx=0;if(mv.rise){if(t>mv.su+mv.ac+mv.re-12){start(f,'idle')}}else{f.land=mv.hop?mv.re:4;start(f,'land')}}}
     else if(t>mv.su+mv.ac+mv.re){f.chainN=0;start(f,held(f,D)?'crouch':'idle')}
@@ -284,7 +314,7 @@ function stepFighter(G,f,o){const c=f.c;f.f++;f.live++;if(f.pHi>0)f.pHi--;if(f.p
   else if(f.st==='hit'||f.st==='block'){f.x+=f.vx;f.vx*=.82}}
 
 function hurtbox(f){const b=f.c.body,w=22*b.w,cr=(f.st==='crouch'||(f.st==='attack'&&f.mv.cr)||(f.st==='block'&&f.crB));const h=(cr?46:f.st==='down'?16:f.air?58:76)*b.h;return[f.x-w/2,f.y,w,h]}
-function hitbox(f){const mv=f.mv,hb=mv.hb;const x=f.face>0?f.x+hb[0]:f.x-hb[0]-hb[2];return[x,f.y+hb[1],hb[2],hb[3]]}
+function hitbox(f){const mv=f.mv,hb=mv.hb,s=f.c.body.h;const x=f.face>0?f.x+hb[0]:f.x-hb[0]-hb[2];return[x,f.y+hb[1]*s,hb[2],hb[3]*s]}   // heights follow the fighter's size, so a giant's punches come from higher up
 const overlap=(a,b)=>a[0]<b[0]+b[2]&&a[0]+a[2]>b[0]&&a[1]<b[1]+b[3]&&a[1]+a[3]>b[1];
 
 function hurt(G,a,d,dmg,stun,raw){if(d.comboEnd){d.combo=0;d.scale=0;d.comboEnd=0}const sc=raw?1:Math.max(.3,1-.1*Math.max(0,d.scale-1));const dm=Math.round(dmg*sc);d.hp=Math.max(0,d.hp-dm);d.stun=Math.min(d.c.stunMax,d.stun+stun*sc);d.stunCool=40;d.combo++;d.scale++;d.comboT=999;a.stats.hits++;G.lastDmg=dm;return dm}
@@ -344,7 +374,7 @@ function resetRound(G){const w=[G.p[0].wins,G.p[1].wins];const cfg=G.cfg;G.p=[ne
 
 /* one simulation frame. inputs: [bits for p1, bits for p2] */
 function step(G,inputs){G.f++;G.snd.length=0;
-  for(let i=0;i<2;i++){const f=G.p[i],b=G.phase==='fight'?inputs[i]:0,prev=f.hist[0];f.hist.pop();f.hist.unshift(b);const np=b&~prev&BTN,nd=b&~prev&(U|D|L|R);for(const bit of [U,D,L,R])if(nd&bit)f.tap[bit]=f.live+1;f.buf.forEach(e=>e.age++);f.buf=f.buf.filter(e=>e.age<12);if(np)f.buf.unshift({b:np,age:0,used:false})}
+  for(let i=0;i<2;i++){const f=G.p[i],b=G.phase==='fight'?inputs[i]:0,prev=f.hist[0];f.hist.pop();f.hist.unshift(b);const np=b&~prev&BTN,nd=b&~prev&(U|D|L|R);for(const bit of [U,D,L,R])if(nd&bit)f.tap[bit]=f.live+1;if(!(G.hitstop>0))f.buf.forEach(e=>e.age++);f.buf=f.buf.filter(e=>e.age<12);if(np)f.buf.unshift({b:np,age:0,used:false})}
   if(G.quiz){stepQuiz(G);return}
   for(const e of G.fx)e.f++;G.fx=G.fx.filter(e=>e.f<(e.t==='super'?40:16));if(G.msg&&++G.msg.f>50)G.msg=null;if(G.shake>0)G.shake-=.6;if(G.flash>0)G.flash--;
   if(G.phase==='intro'){if(++G.pf>80){G.phase='fight';G.pf=0}return}
@@ -371,7 +401,7 @@ function aiInput(G,A,me,op){const F=fwd(me),B=bck(me),dist=Math.abs(op.x-me.x),h
   if(A.hold>0){A.hold--;return A.holdBits}
   const hold=(bits,n)=>{A.hold=n;A.holdBits=bits;return bits};
   if(!actionable(me)&&me.st!=='block'&&me.st!=='air'){if(me.st==='attack'&&me.connected&&me.mv.cancel&&rnd()<A.combo*.25){me.cmd=me.meter>=me.sa.bar&&rnd()<.5?{t:'super'}:{t:'spec',k:rnd()<.5?'qcfP':'dpP',ex:me.meter>=me.sa.bar/2&&rnd()<.3}}
-    if(me.st==='attack'&&me.connected&&me.tcI>0&&rnd()<A.combo*.3){const nb={LP,HP,LK,HK}[me.c.tc[me.tcI]?me.c.tc[me.tcI].slice(1):'LP'];return nb}
+    if(me.st==='attack'&&me.connected&&me.tcI>0&&rnd()<A.combo*.3){const t=me.c.tcs[me.tcC]||[];return BT[t[me.tcI]?t[me.tcI].slice(1):'LP']}
     if(me.st==='thrown'&&rnd()<A.block*.12)return LP|LK;if(me.st==='dizzy')return G.f%2?LP|L:HP|R;return 0}
   // defense against a strike that is about to land
   const threat=op.st==='attack'&&!op.mv.proj&&op.mv.lvl!=='t'&&dist<(op.mv.hb[0]+op.mv.hb[2]+30+(op.mv.adv||0)*10),framesTo=threat?op.mv.su-op.f:99;
@@ -389,19 +419,19 @@ function aiInput(G,A,me,op){const F=fwd(me),B=bck(me),dist=Math.abs(op.x-me.x),h
   switch(A.plan){
     case'in':return dist>140&&rnd()<.04*A.L?hold(0,1)|F:F;
     case'zone':if(me.c.specs.qcfP==='fireball'&&dist>90&&rnd()<.08){me.cmd={t:'spec',k:'qcfP',ex:me.meter>=me.sa.bar*.9&&rnd()<.2};A.planT=0;return 0}if(me.c.specs.qcfP!=='fireball'&&dist<130&&rnd()<.05){me.cmd={t:'spec',k:'qcfP',ex:false};A.planT=0;return 0}return dist<100?B:0;
-    case'poke':if(dist<70&&rnd()<.14){A.planT=0;return rnd()<.5?HK:D|LK}return dist>58?F:0;
+    case'poke':if(dist<70&&rnd()<.14){A.planT=0;const r=rnd();return r<.3?HK:r<.55?D|MK:r<.75?MK:r<.9?MP:D|LK}return dist>58?F:0;
     case'jump':A.planT=0;return U|F;
-    case'press':if(rnd()<.2){return rnd()<.6?LP:HP}return dist>36?F:0;
-    case'low':if(dist<52){A.planT=0;return D|(rnd()<.6?LK:HK)}return F;
+    case'press':if(rnd()<.2){const r=rnd(),t0=me.c.tcs[0];if(t0&&r<.3)return BT[t0[0].slice(1)];if(me.c.cmd.length&&r<.42){const m=me.c.cmd.filter(q=>!q.air)[0];if(m)return(m.dir==='f'?F:B)|BT[m.btn]}return r<.6?LP:r<.8?MP:HP}return dist>36?F:0;
+    case'low':if(dist<52){A.planT=0;const r=rnd();return D|(r<.4?LK:r<.75?MK:HK)}return F;
     case'throw':if(dist<34){A.planT=0;if(me.c.specs.qcbK==='cmdgrab'&&rnd()<.5){me.cmd={t:'spec',k:'qcbK',ex:false};return 0}return LP|LK}return F;
-    case'over':if(dist<48){A.planT=0;return HP|HK}return F;
+    case'over':if(dist<48){A.planT=0;const m=me.c.cmd.find(q=>!q.air&&q.mv.lvl==='o');return m&&rnd()<.5?(m.dir==='f'?F:B)|BT[m.btn]:MP|MK}return F;
     case'spec':A.planT=0;{const ks=Object.keys(me.c.specs).filter(k=>k!=='dpP');me.cmd={t:'spec',k:ks[Math.floor(rnd()*ks.length)],ex:me.meter>=me.sa.bar/2&&rnd()<.25}}return 0;
     case'back':return B;
     default:return rnd()<.02?D:0}}
 /* training dummy */
 function dummyInput(G,mode,me,op,T){const B=bck(me),F=fwd(me);T.t=(T.t||0)+1;switch(mode){case'crouch':return D;case'jump':return actionable(me)?U:0;case'block':return op.st==='attack'||G.proj.length?(B|((op.mv&&op.mv.lvl==='l')?D:0)):0;
   case'fireball':if(actionable(me)&&T.t%90===0){me.cmd={t:'spec',k:'qcfP',ex:false}}return 0;
-  case'string':{const d=Math.abs(op.x-me.x);if(d>40)return F;const k=T.t%100;if(k===1)return LP;if(me.st==='attack'&&me.connected&&me.tcI>0)return{LP,HP,LK,HK}[me.c.tc[me.tcI]?me.c.tc[me.tcI].slice(1):'LP'];return 0}
+  case'string':{const d=Math.abs(op.x-me.x);if(d>40)return F;const k=T.t%100;const t0=me.c.tcs[0];if(k===1)return t0?BT[t0[0].slice(1)]:LP;if(me.st==='attack'&&me.connected){const t=me.c.tcs[me.tcC]||[];if(me.tcI>0&&t[me.tcI])return BT[t[me.tcI].slice(1)];if(!t0)return G.f%2?LP:0}return 0}
   case'lows':{const d=Math.abs(op.x-me.x);if(d>40)return F;return T.t%70===1?D|LK:T.t%70===36?D|HK:0}
   default:return 0}}
 
@@ -460,15 +490,20 @@ function drawRig(x,c,palI,p,fx,fy,face,mode,flash,ch){const b=c.body,pal=c.pal[p
   const hip=mode==='lie'?-7:mode==='air'?Math.min(-drop-4,-(46*s)+p.dy*s):-drop-4;
   x.save();x.translate(Math.round(fx+p.dx*face),Math.round(fy+hip));x.scale(face,1);
   const la=p.lean*rad,tl=28*s,sx=Math.sin(la)*tl,sy=-Math.cos(la)*tl,col=cc=>flash||cc;
-  let k=limb(0,0,p.lB[0],21*s,7*b.w,col(shade(pants,.72)));k=limb(k[0],k[1],p.lB[0]+p.lB[1],21*s,6*b.w,col(shade(pants,.72)));limb(k[0],k[1],90,4,5*b.w,col(shade(acc,.72)));
-  k=limb(sx,sy,p.aB[0],14*s,5.5*b.w,col(shade(top,.72)));k=limb(k[0],k[1],p.aB[0]+p.aB[1],13*s,5*b.w,col(shade(skin,.76)));limb(k[0],k[1],0,.5,6*b.w,col(shade(acc,.72)));
-  x.lineCap='round';x.strokeStyle=OUT;x.lineWidth=15*b.w+2;x.beginPath();x.moveTo(0,-2);x.lineTo(sx,sy);x.stroke();x.strokeStyle=col(top);x.lineWidth=15*b.w;x.beginPath();x.moveTo(0,-2);x.lineTo(sx,sy);x.stroke();
-  x.strokeStyle=col(shade(top,.82));x.lineWidth=5*b.w;x.beginPath();x.moveTo(-3,-3);x.lineTo(sx-3,sy+3);x.stroke();x.fillStyle=col(acc);x.fillRect(-7*b.w,-4,14*b.w,4);
-  k=limb(0,0,p.lF[0],21*s,7.5*b.w,col(pants));k=limb(k[0],k[1],p.lF[0]+p.lF[1],21*s,6.5*b.w,col(pants));limb(k[0],k[1],90,5,5.5*b.w,col(acc));
-  k=limb(sx,sy,p.aF[0],14*s,6*b.w,col(top));k=limb(k[0],k[1],p.aF[0]+p.aF[1],13*s,5.5*b.w,col(skin));limb(k[0],k[1],0,.5,7*b.w,col(acc));
-  const ha=(p.lean+p.head)*rad,Hd=ch?headOf(ch):null;
-  if(Hd&&Hd.ok){const hh=34*b.head,hw=hh*Hd.img.width/Hd.img.height;x.save();x.translate(sx,sy);x.rotate(ha);const sm=x.imageSmoothingEnabled;x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';if(flash)x.filter='brightness(3) saturate(.2)';x.drawImage(Hd.img,-hw/2+1,-hh+5,hw,hh);x.filter='none';x.imageSmoothingEnabled=sm;x.restore()}   // the character's own face
-  else{const hr=7.5*b.head*s,hcx=sx+Math.sin(ha)*(hr+3),hcy=sy-Math.cos(ha)*(hr+3);x.fillStyle=OUT;x.beginPath();x.arc(hcx,hcy,hr+1,0,7);x.fill();x.fillStyle=col(skin);x.beginPath();x.arc(hcx,hcy,hr,0,7);x.fill();
+  /* build: A arm, Lg leg and Ch chest thickness come from the fighter's body, so a giant and an athlete do not share a silhouette */
+  const A=b.arm||1,Lg=b.leg||1,Ch=b.chest||1,up=b.sleeve?top:skin,ball=(cx,cy,r,cc)=>{x.fillStyle=OUT;x.beginPath();x.arc(cx,cy,r+1,0,7);x.fill();x.fillStyle=cc;x.beginPath();x.arc(cx,cy,r,0,7);x.fill()};
+  let k=limb(0,0,p.lB[0],21*s,7.5*Lg,col(shade(pants,.72)));k=limb(k[0],k[1],p.lB[0]+p.lB[1],21*s,6*Lg,col(shade(pants,.72)));limb(k[0],k[1],90,4,5*Lg,col(shade(acc,.72)));
+  k=limb(sx,sy,p.aB[0],14*s,5.5*A,col(shade(up,.72)));k=limb(k[0],k[1],p.aB[0]+p.aB[1],13*s,5*A,col(shade(skin,.76)));ball(k[0],k[1],3*A,col(shade(acc,.72)));
+  {const nx=Math.cos(la),ny=Math.sin(la),wz=5.5*Math.sqrt(Ch)+1,cz=7.4*Ch,pts=[[-nx*wz,-2-ny*wz],[sx-nx*cz,sy-ny*cz],[sx+nx*cz,sy+ny*cz],[nx*wz,-2+ny*wz]];   // torso: wide at the chest, narrow at the waist
+    x.lineJoin='round';x.beginPath();pts.forEach((q,i)=>i?x.lineTo(q[0],q[1]):x.moveTo(q[0],q[1]));x.closePath();x.strokeStyle=OUT;x.lineWidth=3;x.stroke();x.fillStyle=col(top);x.fill();
+    x.beginPath();x.moveTo(pts[0][0],pts[0][1]);x.lineTo(pts[1][0],pts[1][1]);x.lineTo(pts[1][0]+nx*cz*.55,pts[1][1]+ny*cz*.55);x.lineTo(pts[0][0]+nx*wz*.55,pts[0][1]+ny*wz*.55);x.closePath();x.fillStyle=col(shade(top,.82));x.fill();
+    x.strokeStyle=col(acc);x.lineWidth=3;x.lineCap='butt';x.beginPath();x.moveTo(-nx*wz,-3-ny*wz);x.lineTo(nx*wz,-3+ny*wz);x.stroke();x.lineCap='round'}
+  k=limb(0,0,p.lF[0],21*s,8*Lg,col(pants));k=limb(k[0],k[1],p.lF[0]+p.lF[1],21*s,6.5*Lg,col(pants));limb(k[0],k[1],90,5,5.5*Lg,col(acc));
+  const ha=(p.lean+p.head)*rad,Hd=ch?headOf(ch):null,nl=4*s;
+  if(Hd&&Hd.ok){limb(sx,sy+1,180-(p.lean+p.head),nl+2,Math.min(9,5.2*A),col(skin))}   // neck, in the head's own skin colour
+  ball(sx,sy+1,3.6*A,col(up));k=limb(sx,sy+1,p.aF[0],14*s,6*A,col(up));k=limb(k[0],k[1],p.aF[0]+p.aF[1],13*s,5.5*A,col(skin));ball(k[0],k[1],3.4*A,col(acc));
+  if(Hd&&Hd.ok){const im=Hd.img;x.save();x.translate(sx,sy);x.rotate(ha);x.imageSmoothingEnabled=false;if(flash)x.filter='brightness(3) saturate(.2)';x.drawImage(im,-Math.round(im.width/2),-Math.round(nl)-im.height+3);x.filter='none';x.restore()}   // pixel-art head: its open bottom edge sits on the neck
+  if(!(Hd&&Hd.ok)){const hr=7.5*b.head*s,hcx=sx+Math.sin(ha)*(hr+3),hcy=sy-Math.cos(ha)*(hr+3);x.fillStyle=OUT;x.beginPath();x.arc(hcx,hcy,hr+1,0,7);x.fill();x.fillStyle=col(skin);x.beginPath();x.arc(hcx,hcy,hr,0,7);x.fill();
     x.fillStyle=col(hair);x.beginPath();x.arc(hcx-1,hcy-2,hr,Math.PI*.95,Math.PI*1.95);x.fill();x.fillStyle=col(acc);x.fillRect(hcx-hr,hcy-2,hr*2,2);x.fillStyle=OUT;x.fillRect(hcx+hr*.35,hcy,2,2)}
   x.restore()}
 /* bake a template sheet for one fighter and colour, in exactly the layout SPRITE_ROWS describes. Returns a canvas. */
@@ -477,12 +512,12 @@ function exportSheet(ch,palI){const c=CHARS[ch],d=ASSETS.fighters[ch],cv=documen
 function downloadSheet(ch,palI){const a=document.createElement('a');a.href=exportSheet(ch,palI||0).toDataURL('image/png');a.download=ASSETS.fighters[ch].sheets[palI||0]||(ch+'_sprites.png');a.click()}
 function injectStyle(){if(typeof document==='undefined'||document.getElementById('fg-style'))return;const st=document.createElement('style');st.id='fg-style';st.textContent='.fg-screen{position:relative}.fg-quiz{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3%;padding:3% 4%;color:#fff;text-align:center;font-family:system-ui,sans-serif}.fg-quiz[hidden]{display:none}.fg-q-who{font:800 clamp(9px,1.5vw,14px)/1 monospace;letter-spacing:.12em;color:#ffc800;text-transform:uppercase}.fg-q-text{font-weight:800;font-size:clamp(16px,3.4vw,34px);line-height:1.15}.fg-q-opts{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:min(94%,660px)}.fg-q-opts button{min-height:clamp(34px,6vw,54px);padding:4px 10px;border-radius:12px;border:2px solid rgba(255,255,255,.3);background:rgba(27,31,59,.9);color:#fff;font-weight:700;font-size:clamp(12px,2vw,20px);cursor:pointer;touch-action:manipulation}.fg-q-opts button:not(:disabled):hover{border-color:#ffc800}.fg-q-opts button:disabled{opacity:.7;cursor:default}.fg-q-opts kbd{display:inline-block;min-width:1.5em;margin-right:8px;padding:1px 4px;border-radius:5px;background:rgba(255,255,255,.16);font:700 .72em monospace}.fg-q-bar{width:min(94%,660px);height:8px;border-radius:4px;background:rgba(255,255,255,.18);overflow:hidden}.fg-q-bar i{display:block;height:100%;background:#ffc800}';document.head.append(st)}
 function mount(host,cfg){
-  host.innerHTML='<div class="fg"><div class="fg-screen"><canvas width="'+W+'" height="'+H+'" class="fg-cv"></canvas><div class="fg-quiz" hidden><div class="fg-q-who"></div><div class="fg-q-text"></div><div class="fg-q-opts"></div><div class="fg-q-bar"><i></i></div></div></div><div class="fg-side"></div><div class="fg-touch" hidden><div class="fg-pad"><button data-b="'+U+'" class="u">▲</button><button data-b="'+L+'" class="l">◀</button><button data-b="'+R+'" class="r">▶</button><button data-b="'+D+'" class="d">▼</button></div><div class="fg-btns"><button data-b="'+LP+'">LP</button><button data-b="'+HP+'">HP</button><button data-b="'+LK+'">LK</button><button data-b="'+HK+'">HK</button></div></div></div>';
+  host.innerHTML='<div class="fg"><div class="fg-screen"><canvas width="'+W+'" height="'+H+'" class="fg-cv"></canvas><div class="fg-quiz" hidden><div class="fg-q-who"></div><div class="fg-q-text"></div><div class="fg-q-opts"></div><div class="fg-q-bar"><i></i></div></div></div><div class="fg-side"></div><div class="fg-touch" hidden><div class="fg-pad"><button data-b="'+U+'" class="u">▲</button><button data-b="'+L+'" class="l">◀</button><button data-b="'+R+'" class="r">▶</button><button data-b="'+D+'" class="d">▼</button></div><div class="fg-btns"><button data-b="'+LP+'">LP</button><button data-b="'+MP+'">MP</button><button data-b="'+HP+'">HP</button><button data-b="'+LK+'">LK</button><button data-b="'+MK+'">MK</button><button data-b="'+HK+'">HK</button></div></div></div>';
   injectStyle();if(cfg.quiz===undefined)cfg.quiz=true;   // the study-question Super Art is on unless you pass quiz:false
   const root=host.firstChild,cv=root.querySelector('canvas'),x=cv.getContext('2d'),side=root.querySelector('.fg-side');x.imageSmoothingEnabled=false;
   const G=newGame(cfg);const AI=[cfg.p1.cpu?makeAI(cfg.p1.cpu):null,cfg.p2.cpu?makeAI(cfg.p2.cpu):null],dT={};
   const keys=new Set(),touch=new Set();let alive=true,raf=0,last=0,acc=0,paused=false,ended=false;
-  const K1={KeyW:U,KeyS:D,KeyA:L,KeyD:R,KeyU:LP,KeyI:HP,KeyJ:LK,KeyK:HK,ArrowUp:U,ArrowDown:D,ArrowLeft:L,ArrowRight:R},K2={ArrowUp:U,ArrowDown:D,ArrowLeft:L,ArrowRight:R,Numpad4:LP,Numpad5:HP,Numpad1:LK,Numpad2:HK,KeyN:LP,KeyM:HP,Comma:LK,Period:HK};
+  const K1={KeyW:U,KeyS:D,KeyA:L,KeyD:R,KeyU:LP,KeyI:MP,KeyO:HP,KeyJ:LK,KeyK:MK,KeyL:HK,ArrowUp:U,ArrowDown:D,ArrowLeft:L,ArrowRight:R},K2={ArrowUp:U,ArrowDown:D,ArrowLeft:L,ArrowRight:R,Numpad4:LP,Numpad5:MP,Numpad6:HP,Numpad1:LK,Numpad2:MK,Numpad3:HK,Digit8:LP,Digit9:MP,Digit0:HP,KeyN:LK,KeyM:MK,Comma:HK};
   const two=cfg.mode==='2p';if(two){delete K1.ArrowUp;delete K1.ArrowDown;delete K1.ArrowLeft;delete K1.ArrowRight}
   const kd=e=>{if(e.code==='Escape'){paused=!paused;e.preventDefault();return}if(G.quiz&&!G.quiz.cpu&&/^(Digit|Numpad)[1-4]$/.test(e.code)&&!two){pick(+e.code.slice(-1)-1);e.preventDefault();return}if(K1[e.code]||(two&&K2[e.code])||e.code==='Space'){keys.add(e.code);e.preventDefault()}},ku=e=>keys.delete(e.code),blur=()=>keys.clear();
   addEventListener('keydown',kd);addEventListener('keyup',ku);addEventListener('blur',blur);
@@ -497,14 +532,14 @@ function mount(host,cfg){
   const qEl=root.querySelector('.fg-quiz'),qWho=qEl.querySelector('.fg-q-who'),qText=qEl.querySelector('.fg-q-text'),qOpts=qEl.querySelector('.fg-q-opts'),qBar=qEl.querySelector('.fg-q-bar i');let qShown=null,qPrev=0;
   const coarse=matchMedia('(pointer:coarse)').matches;
   const pick=i=>{const q=G.quiz;if(!q||q.cpu||paused||q.f<10||i<0||i>=q.choices.length)return;const ok=answerQuiz(G,i);if(!cfg.mute)SND[ok?'parry':'thud']()};
-  function syncQuiz(){const q=G.quiz;if(q!==qShown){qShown=q;qEl.hidden=!q;if(q){const f=G.p[q.id],keys=q.id===0?['U','I','J','K']:['N','M',',','.'];qWho.textContent=(q.cpu?f.c.name+' is thinking':'POP QUIZ'+(two?' · PLAYER '+(q.id+1):''))+' · '+f.sa.name;qText.textContent=q.q;qOpts.textContent='';
+  function syncQuiz(){const q=G.quiz;if(q!==qShown){qShown=q;qEl.hidden=!q;if(q){const f=G.p[q.id],keys=q.id===0?['U','I','J','K']:['8','9','N','M'];qWho.textContent=(q.cpu?f.c.name+' is thinking':'POP QUIZ'+(two?' · PLAYER '+(q.id+1):''))+' · '+f.sa.name;qText.textContent=q.q;qOpts.textContent='';
         q.choices.forEach((c,i)=>{const b=document.createElement('button');b.type='button';if(!coarse&&!q.cpu){const k=document.createElement('kbd');k.textContent=keys[i];b.append(k)}b.append(document.createTextNode(c));b.disabled=!!q.cpu;b.addEventListener('pointerdown',e=>{e.preventDefault();pick(i)});qOpts.append(b)})}}
     if(q)qBar.style.width=(q.cpu?100:Math.max(0,q.t/q.max*100))+'%'}
   /* little bits that fly off a hit: scraps of notebook paper and maths symbols (view only, never affects the fight) */
   const parts=[],SYM=['+','−','×','÷','π','√','∑','=','?','!','%','x²'];
   const burst=(e)=>{const n=e.t==='heavy'?9:e.t==='hit'?5:e.t==='block'?2:e.t==='parry'||e.t==='rparry'?4:0;for(let i=0;i<n;i++){const a=Math.random()*6.283,v=1+Math.random()*(e.t==='heavy'?3.2:2.2);parts.push({x:e.x,y:e.y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-1.6,life:22+Math.random()*16,sym:(e.t==='heavy'&&i<3)||((e.t==='parry'||e.t==='rparry')&&i<2)?SYM[Math.floor(Math.random()*SYM.length)]:null,spin:Math.random()<.5})}};
   function frame(){let i1=read(K1)|[...touch].reduce((a,b)=>a|b,0),i2=two?read(K2):0;
-    if(G.quiz&&!G.quiz.cpu){const bits=G.quiz.id===0?i1:i2,nw=bits&~qPrev;qPrev=bits;if(nw){const i=[LP,HP,LK,HK].findIndex(b=>nw&b);if(i>=0)pick(i)}if(G.quiz){step(G,[0,0]);return}}else qPrev=i1|i2;
+    if(G.quiz&&!G.quiz.cpu){const bits=G.quiz.id===0?i1:i2,nw=bits&~qPrev;qPrev=bits;if(nw){const i=[LP,MP,LK,MK].findIndex(b=>nw&b);if(i>=0)pick(i)}if(G.quiz){step(G,[0,0]);return}}else qPrev=i1|i2;
     if(AI[0])i1=aiInput(G,AI[0],G.p[0],G.p[1]);if(cfg.training)i2=dummyInput(G,cfg.dummy||'stand',G.p[1],G.p[0],dT);else if(AI[1])i2=aiInput(G,AI[1],G.p[1],G.p[0]);
     if(i1!==lastIn&&G.phase==='fight'){lastIn=i1;if(i1){inputLog.unshift(i1);inputLog.length=Math.min(inputLog.length,14)}}
     step(G,[i1,i2]);if(!cfg.mute)for(const s of G.snd)SND[s]&&SND[s]();
@@ -515,7 +550,7 @@ function mount(host,cfg){
   const sheetOf=(f)=>{const def=ASSETS.fighters[f.ch];if(!def||!def.sheets||!def.sheets.length)return null;const own=def.sheets[f.pal],src=own||def.sheets[0],S=loadSheet(src);return S.ok?{img:S.img,def,anims:def.anims||SPRITE_ANIMS,tint:!own&&f.pal>0?f.pal:0}:null};
   function drawFighter(f){const flash=f.flash>0&&f.flash%2?f.flashC:null;const S=sheetOf(f);
     const jit=G.hitstop>0&&(f.st==='hit'||f.st==='airhit')?(G.f%2?1:-1):0;
-    if(S){const d=S.def,fr=spriteFrame(G,f,S.anims),sc=(76*f.c.body.h)/d.standH;x.save();x.translate(Math.round(f.x-G.cam)+jit,Math.round(GY-f.y));x.scale(f.face*sc,sc);   // feet (anchor) sit on the floor line; flipped when facing left
+    if(S){const d=S.def,fr=spriteFrame(G,f,S.anims),sc0=(76*f.c.body.h)/d.standH,sc=Math.abs(sc0-1)<.03?1:sc0;x.save();x.translate(Math.round(f.x-G.cam)+jit,Math.round(GY-f.y));x.scale(f.face*sc,sc);   // feet (anchor) sit on the floor line; flipped when facing left
       if(flash)x.filter='brightness(3) saturate(.2)';else if(S.tint)x.filter='hue-rotate('+(S.tint*120)+'deg)';
       x.drawImage(S.img,fr.col*d.frameW,fr.row*d.frameH,d.frameW,d.frameH,-d.anchorX,-d.anchorY,d.frameW,d.frameH);x.restore()}
     else{const tgt=poseOf(G,f),snap=f.st==='attack'&&f.f>f.mv.su?.7:f.st==='hit'||f.st==='parry'?.8:.34;f.pose=blendPose(f.pose,tgt,G.hitstop>0?0:snap);
@@ -556,7 +591,7 @@ function mount(host,cfg){
     if(G.msg){const m=G.msg;if(m.f>=0){const big=m.t==='K.O.'||m.t==='TIME';txt(m.t,big?W/2:(m.id===0?70:W-70),big?H/2-10:54,big?26:10,m.t.includes('PARRY')?'#bfe4ff':m.t==='COUNTER'?'#ff8a00':m.t==='CORRECT!'?'#7ee0a8':m.t==='BRAIN FREEZE'?'#9fd8ff':'#fff','center')}}
     if(G.quiz){x.fillStyle='rgba(8,8,30,.8)';x.fillRect(0,0,W,H)}
     if(paused){x.fillStyle='rgba(0,0,0,.6)';x.fillRect(0,0,W,H);txt('PAUSED',W/2,H/2,16,'#fff','center');txt('Esc to resume',W/2,H/2+16,8,'#bcd','center')}
-    if(cfg.training&&cfg.showInput){inputLog.slice(0,10).forEach((b,i)=>{const s=(b&U?'↑':'')+(b&D?'↓':'')+(b&L?'←':'')+(b&R?'→':'')+' '+(b&LP?'LP ':'')+(b&HP?'HP ':'')+(b&LK?'LK ':'')+(b&HK?'HK':'');txt(s,6,48+i*9,7,i?'#9ab':'#fff')})}
+    if(cfg.training&&cfg.showInput){inputLog.slice(0,10).forEach((b,i)=>{const s=(b&U?'↑':'')+(b&D?'↓':'')+(b&L?'←':'')+(b&R?'→':'')+' '+(b&LP?'LP ':'')+(b&MP?'MP ':'')+(b&HP?'HP ':'')+(b&LK?'LK ':'')+(b&MK?'MK ':'')+(b&HK?'HK':'');txt(s,6,48+i*9,7,i?'#9ab':'#fff')})}
     if(cfg.training&&cfg.frameData){const a=G.p[0];const mv=a.mv||a.lastMv;if(a.mv)a.lastMv=a.mv,a.lastName=a.mvName;if(mv){const adv=a.adv&&a.adv.stun!=null?(a.adv.stun-(mv.re+Math.max(0,mv.ac-1))):null;txt((a.lastName||'')+'  startup '+(mv.su+1)+'  active '+mv.ac+'  recovery '+mv.re,W/2,H-28,7,'#fff','center');if(a.adv)txt(a.adv.hit==='parried'?'PARRIED':('on '+a.adv.hit+': '+(adv>=0?'+':'')+adv),W/2,H-20,7,adv>=0?'#7ee0a8':'#ff8a8a','center')}}}
   function loop(ts){raf=0;if(!alive)return;if(!root.isConnected){destroy();return}if(document.hidden||!root.offsetParent){last=0;raf=requestAnimationFrame(loop);return}
     if(!last)last=ts;acc+=Math.min(100,ts-last);last=ts;let n=0;while(acc>=1000/FPS&&n<5){if(!paused)frame();acc-=1000/FPS;n++}if(n===5)acc=0;draw();raf=requestAnimationFrame(loop)}
@@ -569,6 +604,6 @@ function simulate(o){const cfg={p1:{ch:o.a||'ace',sa:o.sa1||0,pal:0},p2:{ch:o.b|
   for(let i=0;i<(o.frames||6000)&&!G.over;i++){const i1=o.in1?o.in1(G,i):aiInput(G,A[0],G.p[0],G.p[1]),i2=o.in2?o.in2(G,i):aiInput(G,A[1],G.p[1],G.p[0]);step(G,[i1,i2]);for(const s of G.snd){if(s==='parry')ev.parry++;if(s==='block')ev.block++;if(s==='hit'||s==='heavy')ev.hit++;if(s==='super')ev.super++;if(s==='ko')ev.ko++;if(s==='dizzy')ev.dizzy++;if(s==='whoosh')ev.proj++;if(s==='grab')ev.throws++}
     for(const f of G.p){ev.maxCombo=Math.max(ev.maxCombo,f.combo);if(!isFinite(f.x)||!isFinite(f.y)||!isFinite(f.hp))throw new Error('NaN in fighter state at frame '+i)}ev.frames=i+1}
   return{ev,over:G.over,G}}
-const API={mount,simulate,ready,CHARS,newGame,step,answerQuiz,ASSETS,SPRITE_ROWS,SPRITE_ANIMS,QUESTIONS,exportSheet,downloadSheet,U,D,L,R,LP,HP,LK,HK,W,H};
+const API={mount,simulate,ready,CHARS,newGame,step,answerQuiz,ASSETS,SPRITE_ROWS,SPRITE_ANIMS,QUESTIONS,exportSheet,downloadSheet,U,D,L,R,LP,MP,HP,LK,MK,HK,W,H};
 if(typeof window!=='undefined')window.PMFight=API;if(typeof module!=='undefined')module.exports=API;
 })();
