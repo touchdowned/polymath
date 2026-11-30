@@ -1525,10 +1525,10 @@ const RIDER_LINES=['Neigh means study.','This horse has a higher IQ than me.','G
 function riderAttach(slot){if(!slot||RIDER.failed)return;
   if(!RIDER.el){const el=RIDER.el=document.createElement('div');el.className='rider';el.innerHTML='<canvas aria-hidden="true"></canvas><div class="rider-say" hidden></div><div class="rider-hud"><b>0</b> books jumped</div><button class="rider-tap" aria-label="Make the horse jump"></button>';riderBoot()}
   slot.replaceWith(RIDER.el);if(RIDER.ready)RIDER.wake()}
-async function riderBoot(){let T;try{T=await import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js')}catch(e){RIDER.failed=true;RIDER.el.remove();return}
+async function riderBoot(){let T;try{T=await import('https://cdn.jsdelivr.net/npm/three@0.170.0/+esm')}catch(e){RIDER.failed=true;RIDER.el.remove();return}
   const el=RIDER.el,cv=el.querySelector('canvas');let rn;try{rn=new T.WebGLRenderer({canvas:cv,antialias:true,alpha:true})}catch(e){RIDER.failed=true;el.remove();return}
-  rn.setPixelRatio(Math.min(2,devicePixelRatio||1));const scene=new T.Scene(),cam=new T.PerspectiveCamera(32,2,.1,100);
-  scene.add(new T.HemisphereLight(0xffffff,0x8a8f99,1.15));const sun=new T.DirectionalLight(0xffffff,1.4);sun.position.set(-3,6,5);scene.add(sun);
+  rn.setPixelRatio(Math.min(2,devicePixelRatio||1));rn.shadowMap.enabled=true;rn.shadowMap.type=T.PCFSoftShadowMap;rn.toneMapping=T.ACESFilmicToneMapping;rn.toneMappingExposure=1.05;const scene=new T.Scene(),cam=new T.PerspectiveCamera(32,2,.1,100);
+  scene.add(new T.HemisphereLight(0xdfeeff,0x6b7a55,1.25));const sun=new T.DirectionalLight(0xfff1d6,2.6);sun.position.set(-5,8,6);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-6,right:6,top:6,bottom:-3,near:1,far:25});sun.shadow.bias=-.0015;sun.shadow.radius=4;scene.add(sun);
   const mat=c=>new T.MeshLambertMaterial({color:c}),box=(w,h,d,c,x=0,y=0,z=0)=>{const m=new T.Mesh(new T.BoxGeometry(w,h,d),typeof c==='number'?mat(c):c);m.position.set(x,y,z);return m};
   const COAT=mat(0x9a5b2e),DARK=mat(0x4a2a14),HOOF=mat(0x2b2118),HOOD=mat(0xffc800),JEAN=mat(0x2f4fd0);
   // horse
@@ -1542,9 +1542,10 @@ async function riderBoot(){let T;try{T=await import('https://cdn.jsdelivr.net/np
   const legs=[[.72,.2],[.72,-.2],[-.78,.2],[-.78,-.2]].map(([x,z])=>{const g=new T.Group();g.position.set(x,-.3,z);body.add(g);g.add(box(.2,.56,.2,COAT,0,-.28,0));const low=new T.Group();low.position.y=-.56;g.add(low);low.add(box(.17,.46,.17,COAT,0,-.23,0));low.add(box(.2,.12,.2,HOOF,0,-.5,0));return{g,low}});
   // rider: big-headed mascot with a pencil lance
   const rider=new T.Group();rider.position.set(-.05,.36,0);body.add(rider);
-  rider.add(box(.5,.62,.42,HOOD,0,.36,0));[-1,1].forEach(s=>{rider.add(box(.2,.5,.18,JEAN,.12,-.08,.36*s));rider.add(box(.18,.16,.3,HOOF,.2,-.36,.38*s))});
-  const armL=new T.Group();armL.position.set(.1,.56,.27);rider.add(armL);armL.add(box(.44,.15,.15,HOOD,.2,-.08,0));
-  const armR=new T.Group();armR.position.set(.1,.56,-.27);rider.add(armR);armR.add(box(.44,.15,.15,HOOD,.2,-.08,0));
+  const cap=(r,l,m,x,y,z,rz=0)=>{const g=new T.Mesh(new T.CapsuleGeometry(r,l,6,14),m);g.position.set(x,y,z);g.rotation.z=rz;return g};const HOODS=new T.MeshStandardMaterial({color:0xf2b705,roughness:.85}),JEANS=new T.MeshStandardMaterial({color:0x27408b,roughness:.9}),BOOT=new T.MeshStandardMaterial({color:0x2b2118,roughness:.6});
+  rider.add(cap(.25,.34,HOODS,0,.38,0));[-1,1].forEach(s=>{rider.add(cap(.11,.36,JEANS,.14,-.06,.34*s,-.35));rider.add(cap(.08,.16,BOOT,.3,-.36,.36*s,-1.3))});
+  const armL=new T.Group();armL.position.set(.1,.56,.27);rider.add(armL);armL.add(cap(.075,.34,HOODS,.2,-.08,0,-1.45));
+  const armR=new T.Group();armR.position.set(.1,.56,-.27);rider.add(armR);armR.add(cap(.075,.34,HOODS,.2,-.08,0,-1.45));
   const lance=new T.Group();lance.position.set(.42,-.1,0);lance.rotation.z=.16;armL.add(lance);
   const cyl=(r,h,c)=>{const m=new T.Mesh(new T.CylinderGeometry(r,r,h,8),mat(c));m.rotation.z=-Math.PI/2;return m};
   const shaft=cyl(.07,2.1,0xffc800);shaft.position.x=.55;lance.add(shaft);const tip=new T.Mesh(new T.ConeGeometry(.07,.26,8),mat(0xf0d2a8));tip.rotation.z=-Math.PI/2;tip.position.x=1.73;lance.add(tip);
@@ -1554,20 +1555,31 @@ async function riderBoot(){let T;try{T=await import('https://cdn.jsdelivr.net/np
   const shadow=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0x000000,transparent:true,opacity:.16}));shadow.rotation.x=-Math.PI/2;shadow.position.y=.011;shadow.scale.set(1.25,.42,1);scene.add(shadow);
   // world: ground, passing tufts, clouds, textbooks to jump
   const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim()||'#888';
-  const ground=new T.Mesh(new T.PlaneGeometry(80,7),new T.MeshLambertMaterial({color:0x888888}));ground.rotation.x=-Math.PI/2;scene.add(ground);
+  const gc=document.createElement('canvas');gc.width=gc.height=256;{const x=gc.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,256,256);for(let i=0;i<2600;i++){const v=150+Math.random()*105|0;x.fillStyle='rgb('+(v*.8|0)+','+v+','+(v*.7|0)+')';x.fillRect(Math.random()*256,Math.random()*256,1+Math.random()*2,3+Math.random()*7)}}
+  const gtx=new T.CanvasTexture(gc);gtx.wrapS=gtx.wrapT=T.RepeatWrapping;gtx.repeat.set(36,3.2);gtx.colorSpace=T.SRGBColorSpace;gtx.anisotropy=4;
+  const ground=new T.Mesh(new T.PlaneGeometry(80,7),new T.MeshStandardMaterial({color:0x888888,map:gtx,roughness:1}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);shadow.visible=false;
+  // the real horse: an animated model with a proper gallop cycle; the box horse stays as the fallback if it can't load
+  const boxParts=body.children.filter(c=>c!==rider);let mixer=null,model=null;
+  (async()=>{try{const G=await import('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js/+esm');const g=await new G.GLTFLoader().loadAsync('https://cdn.jsdelivr.net/gh/mrdoob/three.js@r170/examples/models/gltf/Horse.glb');
+      const mesh=g.scene.children[0];mesh.geometry.computeVertexNormals();mesh.material=new T.MeshStandardMaterial({color:0x8a5a34,roughness:.62,metalness:.04,flatShading:false,vertexColors:false});mesh.castShadow=true;
+      model=new T.Group();const hold=new T.Group();hold.add(g.scene);g.scene.updateMatrixWorld(true);const bb=new T.Box3().setFromBufferAttribute(mesh.geometry.attributes.position).applyMatrix4(mesh.matrixWorld);const k=1.9/(bb.max.y-bb.min.y);hold.scale.setScalar(k);hold.rotation.y=Math.PI/2;hold.position.set(.1-(bb.max.z+bb.min.z)/2*k,-bb.min.y*k,0);model.add(hold);horse.add(model);
+      mixer=new T.AnimationMixer(mesh);mixer.clipAction(g.animations[0]).play();boxParts.forEach(c=>{c.visible=false});S.real=true;rider.position.set(-.15,0,0);rider.scale.setScalar(.9);draw()}catch(e){}})();
   const tufts=Array.from({length:14},(_,i)=>{const m=box(.12,.1+Math.random()*.14,.12,0x3fa35c,-9+i*1.4,.06,(Math.random()-.5)*3.6);scene.add(m);return m});
   const clouds=Array.from({length:4},(_,i)=>{const g=new T.Group();const cm=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.85});g.add(box(1.3,.34,.3,cm));g.add(box(.7,.3,.3,cm,.2,.26,0));g.position.set(-7+i*4.6,3.5+(i%2)*.6,-3);scene.add(g);return g});
   const BOOKC=[0x3d63f5,0xe5484d,0x12a67a,0x7a4fd6,0xf59e0b];const books=[];
   const spawn=x=>{const g=new T.Group(),n=1+Math.floor(Math.random()*3);for(let i=0;i<n;i++){const b=box(.62,.17,.46,BOOKC[Math.floor(Math.random()*5)],(Math.random()-.5)*.08,.085+i*.17,0);b.rotation.y=(Math.random()-.5)*.5;g.add(b);g.add(box(.56,.11,.42,0xf4f1e8,b.position.x+.03,b.position.y,0))}g.position.set(x,0,0);g.userData={h:n*.17,done:false};scene.add(g);books.push(g)};
   spawn(9);spawn(17);
-  const theme=()=>{const dark=document.documentElement.dataset.theme==='dark'||(document.documentElement.dataset.theme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);ground.material.color.set(dark?0x24402c:0xbfe3b4);tufts.forEach(m=>m.material.color.set(dark?0x3c7a4c:0x4fae66));clouds.forEach(c=>c.children.forEach(m=>{m.material.opacity=dark?.25:.9}))};
+  rider.traverse(o=>{if(o.isMesh)o.castShadow=true});boxParts.forEach(c=>c.traverse(o=>{if(o.isMesh)o.castShadow=true}));
+  const theme=()=>{const dark=document.documentElement.dataset.theme==='dark'||(document.documentElement.dataset.theme!=='light'&&matchMedia('(prefers-color-scheme: dark)').matches);ground.material.color.set(dark?0x3d6a48:0x9fd08e);sun.intensity=dark?1.5:2.6;tufts.forEach(m=>m.material.color.set(dark?0x3c7a4c:0x4fae66));clouds.forEach(c=>c.children.forEach(m=>{m.material.opacity=dark?.25:.9}))};
   const S={t:0,y:0,vy:0,jumps:0,count:0,tilt:0,tiltTo:0,boost:0,last:0,sayT:0};
   const size=()=>{const w=el.clientWidth||600,h=el.clientHeight||220;rn.setSize(w,h,false);cam.aspect=w/h;const z=cam.aspect<1.6?12.5:10.5;S.z=z;cam.position.set(.3+S.tilt*1.6,2.1,z);cam.lookAt(.3,1.95,0);cam.updateProjectionMatrix()};
   const pace=()=>{let f=1;try{const g=profile().mgoal||100;f=1+Math.min(1.2,todayMP()/g)}catch(e){}return f+S.boost};
   const pose=dt=>{const sp=pace(),k=S.t*9*Math.min(1.6,sp);const air=S.y>.02;
     legs.forEach((L,i)=>{const ph=k+[0,.9,Math.PI,Math.PI+.9][i];if(air){L.g.rotation.z=i<2?1.0:-1.0;L.low.rotation.z=i<2?-1.5:.9}else{L.g.rotation.z=Math.sin(ph)*.85;L.low.rotation.z=Math.max(0,-Math.cos(ph))*-1.1}});
-    body.position.y=1.25+S.y+(air?0:Math.abs(Math.sin(k))*.09);body.rotation.z=air?S.vy*.05:Math.sin(k)*.035;neck.rotation.z=-.55+Math.sin(k+.6)*.07;tail.rotation.z=-.5+Math.sin(k*1.2)*.3-(air?.5:0);
-    rider.position.y=.36+Math.max(0,Math.sin(k+.5))*.05;face.position.y=1.2+Math.sin(k+1.1)*.05;face.material.rotation=Math.sin(k*.5)*.07+(air?-.2:0);armR.rotation.z=air?1.9:Math.sin(k)*.12;lance.rotation.z=.16+Math.sin(k)*.03;
+    if(S.real){const sp2=Math.min(1.7,sp);mixer.update(dt*sp2*1.25);const ph=mixer.time/1.5*Math.PI*2;model.position.y=S.y;model.rotation.z=air?S.vy*.045:0;
+      body.position.y=1.2+S.y+Math.sin(ph*2+.6)*.045;body.rotation.z=(air?S.vy*.045:0)+Math.sin(ph*2)*.03;face.position.y=1.16+Math.sin(ph*2+1.4)*.04;face.material.rotation=Math.sin(ph)*.05+(air?-.18:0);armR.rotation.z=air?1.9:Math.sin(ph*2)*.1;gtx.offset.x+=dt*3.4*sp/(80/36)}
+    else{body.position.y=1.25+S.y+(air?0:Math.abs(Math.sin(k))*.09);body.rotation.z=air?S.vy*.05:Math.sin(k)*.035;gtx.offset.x+=dt*3.4*sp/(80/36)}neck.rotation.z=-.55+Math.sin(k+.6)*.07;tail.rotation.z=-.5+Math.sin(k*1.2)*.3-(air?.5:0);
+    if(!S.real){rider.position.y=.36+Math.max(0,Math.sin(k+.5))*.05;face.position.y=1.2+Math.sin(k+1.1)*.05;face.material.rotation=Math.sin(k*.5)*.07+(air?-.2:0);armR.rotation.z=air?1.9:Math.sin(k)*.12}lance.rotation.z=.16+Math.sin(k)*.03;
     shadow.scale.set(1.25/(1+S.y*.5),.42/(1+S.y*.5),1);shadow.material.opacity=.16/(1+S.y);
     const dx=dt*3.4*sp;tufts.forEach(m=>{m.position.x-=dx;if(m.position.x<-10)m.position.x+=19.6});clouds.forEach(c=>{c.position.x-=dx*.12;if(c.position.x<-10)c.position.x+=20});
     for(const b of books){b.position.x-=dx;if(!b.userData.done&&b.position.x<1.9&&b.position.x>.6&&S.y<.05&&S.vy<=0)jump(false);
