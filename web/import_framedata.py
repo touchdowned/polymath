@@ -44,7 +44,10 @@ for ch, name in WHO.items():
     o['spec'] = {slot: [row(M[k]) for k in names] for slot, names in SPEC[ch].items()}
     o['sa'] = [row(M[k]) for k in SUPER[ch]]
     bars = [st.get('SA%d (stock/size)' % i) for i in (1, 2, 3)]
-    o['stats'] = {'health': st.get('health'), 'stun': st.get('stun'), 'bars': [[int(x) for x in b.split('/')] if b else None for b in bars]}
+    ms = st if st.get('nJump') else src['Ken']['stats']          # Ryu and Urien have no movement stats in the source: Ken's are used (Ryu's are the same in the game)
+    tri = lambda v: [int(x) for x in re.findall(r'\d+', str(v))[1:4]]
+    o['stats'] = {'health': st.get('health'), 'stun': st.get('stun'), 'bars': [[int(x) for x in b.split('/')] if b else None for b in bars],
+                  'move': {'nJ': tri(ms['nJump']), 'sJ': tri(ms['nSuperJump']), 'fDash': ms['fDash'], 'bDash': ms['bDash'], 'wake': [ms['wakeupNormal'], ms['wakeupQuick']]}}
     out[ch] = o
     print(ch, name, len(o['n']), 'normals,', sum(k.startswith('cl') for k in o['n']), 'close versions; health', st.get('health'), 'stun', st.get('stun'), bars)
 js = open(JS).read(); a, b = js.index('/*FD3S-BEGIN*/'), js.index('/*FD3S-END*/')

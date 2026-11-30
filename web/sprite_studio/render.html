@@ -63,7 +63,7 @@ const HEADIMG={};async function headImg(ch){const src=F.ASSETS.heads[ch];if(!HEA
 /* render one frame into a small canvas */
 async function frame(ch,palI,name,i,n,cx){const c=F.CHARS[ch],d=F.ASSETS.fighters[ch],B=await body(ch),w=d.frameW,h=d.frameH;setup(w,h);if(B.holder.parent!==scene){scene.children.filter(o=>o.isGroup).forEach(o=>scene.remove(o));scene.add(B.holder)}
   paint(B,c,palI);cam=new THREE.OrthographicCamera(-d.anchorX,w-d.anchorX,d.anchorY,d.anchorY-h,-500,500);cam.position.z=200;
-  const p=F.cellPose(name,i,n,c),mode=name==='down'?'lie':F.AIR_CELLS[name]?'air':'ground',hp=pose(B,c,p,mode);void hp;if(B.om.userData.s)B.om.userData.s.uniforms.uT.value=1.05/B.pivot.scale.x;
+  const p=F.cellPose(name,i,n,c),mode=name==='down'?'lie':F.AIR_CELLS[name]||(name==='cmd1'&&c.cmd[1]&&c.cmd[1].air)?'air':'ground',hp=pose(B,c,p,mode);void hp;if(B.om.userData.s)B.om.userData.s.uniforms.uT.value=1.05/B.pivot.scale.x;
   R.render(scene,cam);const gl=R.getContext(),W=w*SS,Hh=h*SS,px=new Uint8Array(W*Hh*4);gl.readPixels(0,0,W,Hh,gl.RGBA,gl.UNSIGNED_BYTE,px);
   const out=new ImageData(w,h);for(let y=0;y<h;y++)for(let x=0;x<w;x++){const cnt=new Map();let clear=0;for(let sy=0;sy<SS;sy++)for(let sx=0;sx<SS;sx++){const o=((Hh-1-(y*SS+sy))*W+x*SS+sx)*4;if(px[o+3]<128){clear++;continue}const key=(px[o]<<16)|(px[o+1]<<8)|px[o+2];cnt.set(key,(cnt.get(key)||0)+1)}
     if(clear>SS*SS/2)continue;let best=0,bk=0;for(const [k2,v] of cnt)if(v>best){best=v;bk=k2}const o=(y*w+x)*4;out.data[o]=bk>>16;out.data[o+1]=(bk>>8)&255;out.data[o+2]=bk&255;out.data[o+3]=255}
