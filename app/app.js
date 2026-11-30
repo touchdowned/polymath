@@ -3358,17 +3358,29 @@ async function cropProblem(doc,q,targetW){const r=Math.min(window.devicePixelRat
   let y=0;for(const p of parts){x.drawImage(p.pc,p.x0,p.y0,p.w,p.h,0,y,p.w,p.h);y+=p.h+6}c.style.width=(W/r)+'px';return c}
 function probRating(m,list){const st=m.prob||{};const marked=list.filter(q=>st[q.n]&&st[q.n].s);if(!marked.length)return null;const got=marked.filter(q=>st[q.n].s==='got').length/marked.length;
   return got>=.85?'all':got>=.6?'most':got>=.3?'some':'none'}
+/* Long problem sets: walk the list in chunks of ten and draw from every chunk in proportion, so a sample of ten
+   still runs easy-to-hard through the whole set (50 problems -> 2 from each block of 10). Kept in book order. */
+const PB_SAMPLE=10;
+function sampleProblems(list,k=PB_SAMPLE,rand=Math.random){if(list.length<=k)return list.slice();const chunks=[];for(let i=0;i<list.length;i+=10)chunks.push(list.slice(i,i+10));
+  const share=chunks.map(c=>k*c.length/list.length),take=share.map(Math.floor);let left=k-take.reduce((a,b)=>a+b,0);
+  share.map((x,i)=>[x-Math.floor(x),i]).sort((a,b)=>b[0]-a[0]).forEach(([,i])=>{if(left>0&&take[i]<chunks[i].length){take[i]++;left--}});
+  const out=[];chunks.forEach((c,i)=>{const idx=c.map((_,j)=>j);for(let j=idx.length-1;j>0;j--){const r=Math.floor(rand()*(j+1));[idx[j],idx[r]]=[idx[r],idx[j]]}idx.slice(0,take[i]).sort((a,b)=>a-b).forEach(j=>out.push(c[j]))});return out}
 function renderProblems(main,foot,ex,m,finish,review){const X=STUDY.ctx;m.prob=m.prob||{};const all=(ex.warm?[ex.warm]:[]).concat(ex.problems);
-  let filter=review&&ex.problems.some(q=>m.prob[q.n]&&m.prob[q.n].s&&m.prob[q.n].s!=='got')?'redo':(ex.problems.filter(q=>q.rec).length>=5?'rec':'all');
-  const draw=()=>{const vis=all.filter(q=>filter==='all'||(filter==='rec'?(q.rec||q.warm):filter==='todo'?!(m.prob[q.n]&&m.prob[q.n].s):(m.prob[q.n]&&m.prob[q.n].s&&m.prob[q.n].s!=='got')));
+  const big=ex.problems.length>PB_SAMPLE;const sampleOn=()=>big&&ls.get('pbSample',true);
+  const sampleSet=()=>{const key=ex.problems.map(q=>q.n).join(',');if(!m.pbSample||m.pbSample.key!==key){m.pbSample={key,ns:sampleProblems(ex.problems).map(q=>q.n)};saveCourse(X.w.id,X.c)}return new Set(m.pbSample.ns)};
+  const scope=()=>{if(!sampleOn())return ex.problems;const ns=sampleSet();return ex.problems.filter(q=>ns.has(q.n))};
+  let filter=review&&ex.problems.some(q=>m.prob[q.n]&&m.prob[q.n].s&&m.prob[q.n].s!=='got')?'redo':sampleOn()?'all':(ex.problems.filter(q=>q.rec).length>=5?'rec':'all');
+  const draw=()=>{const inSet=sampleOn()?sampleSet():null;const vis=all.filter(q=>!inSet||q.warm||inSet.has(q.n)).filter(q=>filter==='all'||(filter==='rec'?(q.rec||q.warm):filter==='todo'?!(m.prob[q.n]&&m.prob[q.n].s):(m.prob[q.n]&&m.prob[q.n].s&&m.prob[q.n].s!=='got')));
     const done=ex.problems.filter(q=>m.prob[q.n]&&m.prob[q.n].s).length,got=ex.problems.filter(q=>m.prob[q.n]&&m.prob[q.n].s==='got').length;
     main.className='st-main st-probs';
-    main.innerHTML='<div class="pb-head"><div><h2>Problems</h2><p class="muted">'+ex.problems.length+' problems from the book'+(ex.problems.some(q=>q.rec)?' · '+ex.problems.filter(q=>q.rec).length+' recommended by the author':'')+'. Work them on paper or in the box, then mark each one honestly.</p></div>'+
-      '<div class="seg sm pb-filter"><button data-f="rec" class="'+(filter==='rec'?'on':'')+'">'+(ex.problems.some(q=>q.rec)?'Recommended':'Suggested')+'</button><button data-f="all" class="'+(filter==='all'?'on':'')+'">All</button><button data-f="todo" class="'+(filter==='todo'?'on':'')+'">Not done</button><button data-f="redo" class="'+(filter==='redo'?'on':'')+'">To redo</button></div></div><div class="pb-list" id="pbList"></div>'+
+    main.innerHTML='<div class="pb-head"><div><h2>Problems</h2><p class="muted">'+(sampleOn()?PB_SAMPLE+' of the '+ex.problems.length+' problems, picked at random from every part of the set':ex.problems.length+' problems from the book')+(ex.problems.some(q=>q.rec)?' · '+ex.problems.filter(q=>q.rec).length+' recommended by the author':'')+'. Work them on paper or in the box, then mark each one honestly.</p></div>'+
+      '<div class="seg sm pb-filter"><button data-f="rec" class="'+(filter==='rec'?'on':'')+'">'+(ex.problems.some(q=>q.rec)?'Recommended':'Suggested')+'</button><button data-f="all" class="'+(filter==='all'?'on':'')+'">All</button><button data-f="todo" class="'+(filter==='todo'?'on':'')+'">Not done</button><button data-f="redo" class="'+(filter==='redo'?'on':'')+'">To redo</button></div></div>'+
+      (big?'<div class="pb-samp"><label class="pb-sw"><input type="checkbox" id="pbSampOn"'+(sampleOn()?' checked':'')+'><span>Only show '+PB_SAMPLE+' when a set has more than '+PB_SAMPLE+'</span></label>'+(sampleOn()?'<button class="linkbtn" id="pbResample">Pick a different '+PB_SAMPLE+'</button>':'')+'</div>':'')+
+      '<div class="pb-list" id="pbList"></div>'+
       '<button class="linkbtn pb-pages" id="pbPages">Show the full exercise pages instead</button>';
     if(filter==='rec'&&!ex.problems.some(q=>q.rec)){/* no author picks: suggest every third problem plus the first few */}
     const list=$('pbList');const W=innerWidth<=820?760:Math.max(240,Math.min(760,(main.clientWidth||innerWidth)-60));
-    const shown=filter==='rec'&&!ex.problems.some(q=>q.rec)?vis.filter((q,i)=>q.warm||q.n<=3||q.n%3===0):vis;
+    const shown=filter==='rec'&&!ex.problems.some(q=>q.rec)&&!inSet?vis.filter((q,i)=>q.warm||q.n<=3||q.n%3===0):vis;
     if(!shown.length)list.innerHTML='<p class="muted">Nothing here. Try another filter.</p>';
     const io=new IntersectionObserver(es=>es.forEach(async e=>{if(!e.isIntersecting||e.target.dataset.done)return;e.target.dataset.done=1;const q=shown[+e.target.dataset.i];
       try{const cv=await cropProblem(STUDY.doc,q,W);e.target.innerHTML='';e.target.append(cv);if(innerWidth<=820)reflowCanvas(cv,e.target)}catch(err){e.target.textContent='Could not show this problem.'}}),{root:main,rootMargin:'600px 0px'});
@@ -3398,10 +3410,12 @@ function renderProblems(main,foot,ex,m,finish,review){const X=STUDY.ctx;m.prob=m
         if(ta.value.trim())$('ask').value='My work on problem '+q.n+': '+ta.value.trim();$('ask').focus()};
       list.append(card);io.observe(card.querySelector('.pb-img'))});
     main.querySelectorAll('.pb-filter button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;draw()});
+    if($('pbSampOn'))$('pbSampOn').onchange=e=>{ls.set('pbSample',e.target.checked);if(e.target.checked&&filter==='rec')filter='all';draw()};
+    if($('pbResample'))$('pbResample').onclick=()=>{const keep=ex.problems.filter(q=>m.prob[q.n]&&m.prob[q.n].s);m.pbSample={key:ex.problems.map(q=>q.n).join(','),ns:sampleProblems(ex.problems).map(q=>q.n)};saveCourse(X.w.id,X.c);draw();if(keep.length)toast('New set of '+PB_SAMPLE+'. Problems you already marked keep their marks.')};
     $('pbPages').onclick=async()=>{main.className='st-main';await mountPages(main,STUDY.doc,ex.start,ex.end,p=>{STUDY.page=p})};
     updFoot()};
-  const updFoot=()=>{const done=ex.problems.filter(q=>m.prob[q.n]&&m.prob[q.n].s).length,got=ex.problems.filter(q=>m.prob[q.n]&&m.prob[q.n].s==='got').length;const r=probRating(m,ex.problems);
-    foot.innerHTML='<span class="st-hint"><b>'+done+'</b> of '+ex.problems.length+' marked · <b>'+got+'</b> got it'+(done?' · '+Math.round(100*got/done)+'%':'')+'. Mark at least 3 to finish; the more you do, the more accurate your mastery.</span><button class="btn solid big" id="pbFinish"'+(done<Math.min(3,ex.problems.length)?' disabled':'')+'>Finish practice</button>';
+  const updFoot=()=>{const L=scope();const done=L.filter(q=>m.prob[q.n]&&m.prob[q.n].s).length,got=L.filter(q=>m.prob[q.n]&&m.prob[q.n].s==='got').length;const r=probRating(m,ex.problems);
+    foot.innerHTML='<span class="st-hint"><b>'+done+'</b> of '+L.length+' marked · <b>'+got+'</b> got it'+(done?' · '+Math.round(100*got/done)+'%':'')+'. Mark at least 3 to finish; the more you do, the more accurate your mastery.</span><button class="btn solid big" id="pbFinish"'+(done<Math.min(3,L.length)?' disabled':'')+'>Finish practice</button>';
     $('pbFinish').onclick=()=>finish(r||'none')};
   draw()}
 function u_markUnitPractice(X,r){const m=X.m;schedule(m,r);for(const l of X.u.lessons){const lm=lessonM(X.c,l);if(!lm.practice)lm.practice={rating:r,t:Date.now(),fromUnit:true}}}
@@ -4523,5 +4537,5 @@ function makeMiniCalc(host){const st={deg:ls.get('calcDeg',false),ans:0,hist:[]}
   return{focus:()=>{if(!matchMedia('(pointer:coarse)').matches)inp.focus()},eval:v=>calcEval(v,st)}}
 
 // for automated checks
-window.__pm={cheer,logActivity,openShorts,addTextbook,shLines,shFindFig,shFigImg,shFigLabel,get WS(){return WS},get COURSE(){return COURSE},shSection,shDoneSecs,shProbOk,shStitch,get SH(){return SH},shSentences,shTerms,examLoad,examImport,get XS(){return XS},parseExamLines,idb,SAT,satLoadAll,startEndless,enStats,enQuality,get EN(){return EN},get S(){return S},renderBoard,floatClip,satPredictAll,enDue,enMistakes,satPlan,explainBack,raidOpen,mpOpen:id=>mpOpen(id),prettyMath,fmtMath,get TU(){return TU},renderChat,calcEval,calcFmt,get MT(){return MT},get BOSS(){return BOSS},get MATCH(){return MATCH},get MP(){return MP},iqFromPdfData};
+window.__pm={sampleProblems,cheer,logActivity,openShorts,addTextbook,shLines,shFindFig,shFigImg,shFigLabel,get WS(){return WS},get COURSE(){return COURSE},shSection,shDoneSecs,shProbOk,shStitch,get SH(){return SH},shSentences,shTerms,examLoad,examImport,get XS(){return XS},parseExamLines,idb,SAT,satLoadAll,startEndless,enStats,enQuality,get EN(){return EN},get S(){return S},renderBoard,floatClip,satPredictAll,enDue,enMistakes,satPlan,explainBack,raidOpen,mpOpen:id=>mpOpen(id),prettyMath,fmtMath,get TU(){return TU},renderChat,calcEval,calcFmt,get MT(){return MT},get BOSS(){return BOSS},get MATCH(){return MATCH},get MP(){return MP},iqFromPdfData};
 })();
