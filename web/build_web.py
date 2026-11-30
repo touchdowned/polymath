@@ -25,10 +25,11 @@ w(os.path.join(SITE, 'app.js'), open(os.path.join(ROOT, 'app', 'app.js'), encodi
 w(os.path.join(SITE, 'fighter.js'), open(os.path.join(ROOT, 'app', 'fighter.js'), encoding='utf-8').read())
 w(os.path.join(SITE, 'web.js'), open(os.path.join(ROOT, 'web', 'web.js'), encoding='utf-8').read())
 shutil.rmtree(os.path.join(SITE, 'assets'), ignore_errors=True); os.makedirs(os.path.join(SITE, 'assets'), exist_ok=True)
+shutil.copytree(os.path.join(ROOT, 'app', 'assets', 'fighters'), os.path.join(SITE, 'assets', 'fighters'))  # fighter sprite sheets, copied as they are
 for name in ('logo.png', 'logo-full.png', 'boss-miss.png', 'boss-hard.png', 'coach.png'):
     im = Image.open(os.path.join(ROOT, 'app', 'assets', name)).convert('RGBA')
     im.thumbnail((256, 256) if name.startswith('logo') else (520, 520)); im.save(os.path.join(SITE, 'assets', name), optimize=True)
-ver = hashlib.sha1(b''.join(open(os.path.join(SITE, f), 'rb').read() for f in ('style.css', 'shell.html', 'app.js', 'fighter.js', 'web.js'))).hexdigest()[:10]
+ver = hashlib.sha1(b''.join(open(os.path.join(SITE, f), 'rb').read() for f in ['style.css', 'shell.html', 'app.js', 'fighter.js', 'web.js'] + sorted('assets/fighters/' + n for n in os.listdir(os.path.join(SITE, 'assets', 'fighters'))))).hexdigest()[:10]
 w(os.path.join(SITE, 'version.json'), json.dumps({'v': ver, 'built': int(time.time())}))
 
 # ---- Vercel side (rarely changes) ----
