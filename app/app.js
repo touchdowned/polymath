@@ -2649,16 +2649,16 @@ const HOME_FC={scroll:null};
 async function renderShellHome(){const p=profile();const el=$('pg-home');COURSE.due=await dueReviews();
   const items=await homeCourses();const tc=todayMP(),goal=p.mgoal||100,st=streakDays();
   if(!items.length){const FEAT=[['learn','Learn','Your textbook, split into short lessons with questions after each section.'],['practice','Practice','Timed tests and endless drills from SAT, ASVAB, MCAT, Bar and AP Calc question banks.'],['iq','Arena','1v1 matches against friends, a daily written challenge and co-op boss raids. Works without a book.'],['notes','Notes','Upload class notes and get quizzed on them.'],['activity','Activity','Your streak, accuracy and what to review next.']];
-    el.innerHTML='<div id="riderSlot"></div><section class="start"><img src="assets/logo.png" alt=""><div><h1>'+(p.name?esc2(p.name)+', start':'Start')+' with a textbook</h1><p>Add a PDF of a book you\'re studying. PolyMath splits it into lessons, quizzes you as you read and tracks what you\'ve mastered.</p><div class="row"><button class="btn big solid" id="obBook">Add a textbook PDF</button><button class="btn big" id="obBank">Add an SAT question bank</button></div><p class="start-alt">Nothing to upload? <button class="linkbtn" id="obArena">Play an Arena match</button> instead.</p></div></section>'+
+    el.innerHTML='<section class="start"><img src="assets/logo.png" alt=""><div><h1>'+(p.name?esc2(p.name)+', start':'Start')+' with a textbook</h1><p>Add a PDF of a book you\'re studying. PolyMath splits it into lessons, quizzes you as you read and tracks what you\'ve mastered.</p><div class="row"><button class="btn big solid" id="obBook">Add a textbook PDF</button><button class="btn big" id="obBank">Add an SAT question bank</button></div><p class="start-alt">Nothing to upload? <button class="linkbtn" id="obArena">Play an Arena match</button> instead.</p></div></section>'+
       '<h2 class="sec-h">What\'s in PolyMath</h2><div class="feat-list">'+FEAT.map(f=>'<button class="feat-row" data-go="'+f[0]+'">'+ICON[f[0]]+'<b>'+f[1]+'</b><span>'+f[2]+'</span></button>').join('')+'</div>';
-    riderAttach($('riderSlot'));$('obBook').onclick=()=>$('addBookIn').click();$('obBank').onclick=()=>$('satFile').click();$('obArena').onclick=()=>shellGo('iq');el.querySelectorAll('.feat-row').forEach(b=>b.onclick=()=>shellGo(b.dataset.go));return}
+    $('obBook').onclick=()=>$('addBookIn').click();$('obBank').onclick=()=>$('satFile').click();$('obArena').onclick=()=>shellGo('iq');el.querySelectorAll('.feat-row').forEach(b=>b.onclick=()=>shellGo(b.dataset.go));return}
   const fk=ls.get('featured',null);let fi=items.findIndex(x=>x.key===fk);if(fi<0)fi=0;const f=items[fi];
   const studiedToday=(ls.get('activity',{})[dayKey()]||{});const keep=studiedToday.q||studiedToday.read;
   const sug=suggestions().filter(x=>!/^Continue course|^Pick up your book|^Continue lesson/.test(x.kind)).slice(0,3);const subs=subjectMastery();
   const toneOf=x=>{try{if(x.key.startsWith('sat'))return x.color;const w=WS.find(w=>x.key.includes(w.id));return w?bookTone(w):fieldOf(subjName(x.isub)).pal[0]||x.color}catch(e){return x.color}};
   const inkOn=c=>{const m=/^#?([0-9a-f]{6})$/i.exec(c||'');if(!m)return'#fff';const n=parseInt(m[1],16),L=(.299*(n>>16)+.587*((n>>8)&255)+.114*(n&255))/255;return L>.62?'#1a1a1a':'#fff'};
   items.forEach(x=>{x.color=toneOf(x)});const tone='--tone:'+f.color+';--tone-ink:'+inkOn(f.color);
-  el.innerHTML='<div id="riderSlot"></div><h1 class="home-hi">'+avatarHTML(40)+'<span>'+(p.name?'Welcome back, '+esc2(p.name):'Welcome back')+'</span></h1>'+
+  el.innerHTML='<h1 class="home-hi">'+avatarHTML(40)+'<span>'+(p.name?'Welcome back, '+esc2(p.name):'Welcome back')+'</span></h1>'+
    '<div class="home-chips"><button class="hc" id="hcPts">'+tc+' / '+goal+'<small>points</small></button><button class="hc" id="hcSt">'+st+'<span class="sc-fl'+(keep?' lit':'')+'">'+ICON.flame+'</span></button></div>'+
    '<div class="home-grid" style="'+tone+'">'+
     '<aside class="h-left">'+
@@ -2685,7 +2685,7 @@ async function renderShellHome(){const p=profile();const el=$('pg-home');COURSE.
   const tr=$('fcTrack');const centerOf=b=>b.offsetLeft+b.offsetWidth/2-tr.clientWidth/2;
   const pick=i=>{if(i<0||i>=items.length||i===fi)return;if(!HOME_FC.slide)HOME_FC.slide='slide-fade';HOME_FC.scroll=tr.scrollLeft;ls.set('featured',items[i].key);renderShellHome()};
   el.querySelectorAll('.fc-tab').forEach(b=>{b.title=items[+b.dataset.i].title;b.onclick=()=>pick(+b.dataset.i)});
-  riderAttach($('riderSlot'));$('fcPrev').onclick=()=>pick(fi-1);$('fcNext').onclick=()=>pick(fi+1);
+  $('fcPrev').onclick=()=>pick(fi-1);$('fcNext').onclick=()=>pick(fi+1);
   // hovering a subject switches to it (and its colour); on a phone you swipe
   if(matchMedia('(hover:hover) and (pointer:fine)').matches)el.querySelectorAll('.fc-tab').forEach(b=>{let t;b.onmouseenter=()=>{t=setTimeout(()=>pick(+b.dataset.i),160)};b.onmouseleave=()=>clearTimeout(t)});
   const hc=el.querySelector('.h-center');if(HOME_FC.slide){hc.classList.add(HOME_FC.slide);HOME_FC.slide=null}
