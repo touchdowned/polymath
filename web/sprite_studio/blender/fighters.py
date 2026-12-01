@@ -1,0 +1,910 @@
+"""PolyMath fighters, built from scratch in Blender.
+
+Run inside Blender (the MCP add-on does this):  exec(open(r'<folder>/in/fighters.py').read(), g := {}); g['build']('ace')
+Everything is made here: the skeleton, a sculpted body (metaball muscles fused and remeshed), clothes cut from the
+body and pushed out with folds, gear, hair and face. Every sprite frame is posed from the game's own per-frame pose
+numbers (in/cells.json, exported from app/fighter.js), so move timing still lines up with the hitboxes.
+
+Frames render as a palette-free "ID image": red = which material, green = which light tone, black = ink line.
+web/sprite_studio/blender/colour.py turns that into the game's three colourways, so colours can change without re-rendering.
+Units: 1 Blender unit = 1 game pixel. Model space: +Y forward, +Z up, +X the fighter's right (the side nearer the camera).
+"""
+import bpy, bmesh, math, json, os, time
+import numpy as np
+from mathutils import Vector, Matrix, Quaternion
+
+ROOT = os.path.join(os.path.expanduser('~'), 'Documents', 'polymath-sprites')
+CELLS = json.load(open(os.path.join(ROOT, 'in', 'cells.json')))
+ZOOM = CELLS['zoom']
+SS = 4                                   # supersampling: render 4x, shrink by majority vote
+YAW = math.radians(40)                   # how far the fighter turns from profile toward the camera
+KEY = Vector((-0.85, -0.35, 0.85)).normalized()   # warm key light: upper left, in front
+RIM = Vector((0.85, 0.9, 0.45)).normalized()     # rim light: behind, right
+
+# material ids (red channel); colour.py maps them to each colourway
+REG = dict(skin=1, top=2, pants=3, accent=4, dark=5, hair=6, eye=7, metal=8, glow=9, top2=10, sole=11, white=12)
+
+# ------------------------------------------------------------------ designs
+# shoulder: shoulder-joint width in heads; mass: muscle size; waist, hip: girth; neck; legs: leg length in heads
+DESIGN = {
+    'ace':   dict(shoulder=2.2, mass=1.12, chest=1.08, waist=0.92, hip=1.0, neck=1.05, arm=1.08, thigh=1.08, legs=4.1, heads=7.5,
+                  hair='spiky', outfit=['vest', 'pants', 'wraps', 'shoes', 'belt', 'headband']),
+    'jab':   dict(shoulder=2.05, mass=0.95, chest=0.98, waist=0.85, hip=0.95, neck=0.95, arm=0.95, thigh=0.98, legs=4.15, heads=7.5,
+                  hair='swept', outfit=['tank', 'shorts', 'tapehands', 'tapeshins', 'sash']),
+    'coach': dict(shoulder=2.45, mass=1.22, chest=1.18, waist=0.95, hip=1.0, neck=1.15, arm=1.15, thigh=1.12, legs=4.2, heads=7.8,
+                  hair='crop', outfit=['undershirt', 'coat', 'pants', 'gauntlets', 'boots', 'collar']),
+    'tank':  dict(shoulder=2.95, mass=1.6, chest=1.45, waist=1.35, hip=1.3, neck=1.6, arm=1.45, thigh=1.45, legs=3.95, heads=8.0,
+                  hair='beard', outfit=['singlet', 'cuffs', 'boots2', 'liftbelt', 'chain']),
+}
+HAIRCOL = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22'}
+
+
+def V(*a): return Vector(a)
+
+
+# ------------------------------------------------------------------ scene
+def clear():
+    for o in list(bpy.data.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    for coll in (bpy.data.meshes, bpy.data.metaballs, bpy.data.armatures, bpy.data.materials, bpy.data.cameras,
+                 bpy.data.lights, bpy.data.images, bpy.data.curves, bpy.data.node_groups):
+        for d in list(coll):
+            if d.users == 0:
+                coll.remove(d)
+
+
+def link(o):
+    bpy.context.scene.collection.objects.link(o)
+    return o
+
+
+# ------------------------------------------------------------------ anatomy
+class Body:
+    """Landmarks for one fighter in model space, in pixels."""
+
+    def __init__(self, ch):
+        self.ch = ch
+        c = CELLS['chars'][ch]
+        self.d = D = DESIGN[ch]
+        s = c['body']['h'] * ZOOM
+        self.s = s
+        self.leg_len = 42 * s                      # the game's hip-to-sole length, kept so hitboxes still fit
+        self.u = u = self.leg_len / D['legs']      # one head height
+        self.H = D['heads'] * u
+        hip_z = self.leg_len
+        self.z = dict(ankle=0.38 * u, knee=hip_z * 0.5 + 0.12 * u, hip=hip_z, pelvis=hip_z + 0.12 * u,
+                      waist=hip_z + 0.75 * u, chest=hip_z + 1.65 * u, shoulder=hip_z + 2.05 * u, neck=hip_z + 2.3 * u)
+        top = self.H
+        self.z['headtop'] = top
+        self.z['chin'] = top - 0.98 * u
+        self.z['neck'] = min(self.z['neck'], self.z['chin'] - 0.12 * u)
+        self.sh = D['shoulder'] * u / 2            # shoulder joint offset from the centre line
+        self.hipx = 0.48 * u * D['hip']
+
+
+def build_armature(B):
+    u, z = B.u, B.z
+    arm = bpy.data.armatures.new(B.ch + '_rig')
+    ob = link(bpy.data.objects.new(B.ch + '_rig', arm))
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.mode_set(mode='EDIT')
+    E = arm.edit_bones
+    bones = {}
+
+    def bone(name, h, t, parent=None, connect=False):
+        b = E.new(name)
+        b.head, b.tail = Vector(h), Vector(t)
+        b.roll = 0
+        if parent:
+            b.parent = bones[parent]
+            b.use_connect = connect
+        bones[name] = b
+        return b
+
+    bone('pelvis', (0, 0, z['hip']), (0, 0, z['waist']))
+    bone('spine1', (0, 0, z['waist']), (0, 0, z['chest']), 'pelvis', True)
+    bone('chest', (0, 0, z['chest']), (0, 0, z['neck']), 'spine1', True)
+    bone('neck', (0, 0, z['neck']), (0, 0.05 * u, z['chin'] + 0.1 * u), 'chest', True)
+    bone('head', (0, 0.05 * u, z['chin'] + 0.1 * u), (0, 0.05 * u, z['headtop']), 'neck', True)
+    A = math.radians(45)
+    for sd, sx in (('R', 1), ('L', -1)):
+        sh = Vector((sx * B.sh, -0.05 * u, z['shoulder']))
+        bone('clav.' + sd, (sx * 0.15 * u, 0.1 * u, z['shoulder'] + 0.05 * u), sh, 'chest')
+        d = Vector((sx * math.sin(A), 0.06, -math.cos(A))).normalized()
+        el = sh + d * 1.5 * u
+        wr = el + d * 1.25 * u
+        bone('uarm.' + sd, sh, el, 'clav.' + sd, True)
+        bone('farm.' + sd, el, wr, 'uarm.' + sd, True)
+        bone('hand.' + sd, wr, wr + d * 0.55 * u, 'farm.' + sd, True)
+        hp = Vector((sx * B.hipx, 0, z['hip']))
+        ld = Vector((sx * 0.06, 0, -1)).normalized()
+        kn = hp + ld * (z['hip'] - z['knee'])
+        an = Vector((kn.x + sx * 0.06 * u, 0, z['ankle']))
+        bone('thigh.' + sd, hp, kn, 'pelvis')
+        bone('shin.' + sd, kn, an, 'thigh.' + sd, True)
+        bone('foot.' + sd, an, an + Vector((0, 0.75 * u, -0.25 * u)), 'shin.' + sd, True)
+        bone('toe.' + sd, an + Vector((0, 0.75 * u, -0.25 * u)), an + Vector((0, 1.08 * u, -0.3 * u)), 'foot.' + sd, True)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    for pb in ob.pose.bones:
+        pb.rotation_mode = 'QUATERNION'
+    return ob
+
+
+def build_body_mesh(B, rig):
+    """Sculpt the body from metaball muscles, then remesh it into one clean skin."""
+    u, z, D = B.u, B.z, B.d
+    m, w = D['mass'], D['waist']
+    mb = bpy.data.metaballs.new(B.ch + '_meat')
+    mb.resolution = mb.render_resolution = max(0.28, 0.035 * u)
+    mb.threshold = 0.6
+    ob = link(bpy.data.objects.new(B.ch + '_meat', mb))
+    EB = {b.name: b for b in rig.data.bones}
+
+    def blob(c, h, axis=None, kind='ELLIPSOID', stiff=2.0):
+        e = mb.elements.new()
+        e.type = kind
+        e.co = Vector(c)
+        e.radius = 2.0
+        e.stiffness = stiff
+        e.size_x, e.size_y, e.size_z = [max(0.05, x / 1.13) for x in h]
+        if axis is not None:
+            e.rotation = Vector((0, 0, 1)).rotation_difference(Vector(axis).normalized())
+        return e
+
+    def along(bn, t, off=(0, 0, 0), h=(1, 1, 1), stiff=2.0):
+        b = EB[bn]
+        p = b.head_local.lerp(b.tail_local, t) + Vector(off) * u
+        return blob(p, [x * u for x in h], b.tail_local - b.head_local, stiff=stiff)
+
+    U = lambda *a: [x * u for x in a]
+    # torso
+    blob(V(0, -0.02 * u, z['hip'] + 0.1 * u), U(0.64 * D['hip'], 0.46, 0.5))                           # pelvis
+    for sx in (1, -1):
+        blob(V(sx * 0.36 * u * D['hip'], -0.3 * u, z['hip'] - 0.02 * u), U(0.34, 0.3, 0.4))             # glutes
+        blob(V(sx * 0.5 * u * w, 0.0, z['waist'] - 0.05 * u), U(0.24, 0.34, 0.45))                         # obliques
+        blob(V(sx * 0.36 * u * D['chest'], 0.32 * u, z['chest'] + 0.05 * u), U(0.45 * m, 0.27 * m, 0.33 * m))  # pecs
+        blob(V(sx * 0.58 * u * D['chest'], -0.12 * u, z['chest'] - 0.25 * u), U(0.33 * m, 0.34, 0.6))     # lats
+        blob(V(sx * 0.33 * u * D['neck'], -0.12 * u, z['shoulder'] + 0.12 * u), U(0.34 * m, 0.24, 0.24))  # traps
+        blob(V(sx * B.sh, -0.03 * u, z['shoulder'] - 0.02 * u), U(0.39 * m, 0.39 * m, 0.38 * m))           # deltoids
+    blob(V(0, 0.08 * u, z['waist']), U(0.58 * w, 0.42 * w, 0.55))                                          # belly
+    blob(V(0, 0.0, z['chest']), U(0.8 * D['chest'], 0.52 * D['chest'], 0.68))                             # ribcage
+    blob(V(0, -0.22 * u, z['chest'] + 0.25 * u), U(0.62 * m, 0.3, 0.42))                                   # upper back
+    if m >= 1.0:   # ab blocks on the fit fighters
+        for row in range(3):
+            for sx in (1, -1):
+                blob(V(sx * 0.15 * u, 0.4 * u * w, z['waist'] - 0.15 * u + row * 0.27 * u), U(0.13, 0.09, 0.11), stiff=3)
+    # neck and head
+    blob(V(0, 0.0, (z['neck'] + z['chin']) / 2), U(0.27 * D['neck'], 0.27 * D['neck'], 0.34))
+    hz = z['chin'] + 0.45 * u
+    blob(V(0, -0.04 * u, hz + 0.08 * u), U(0.38, 0.45, 0.43))                                              # cranium
+    blob(V(0, 0.12 * u, z['chin'] + 0.2 * u), U(0.29, 0.31, 0.24))                                         # jaw
+    blob(V(0, 0.3 * u, z['chin'] + 0.08 * u), U(0.11, 0.09, 0.1))                                          # chin
+    blob(V(0, 0.42 * u, hz - 0.06 * u), U(0.055, 0.08, 0.12), stiff=3)                                      # nose
+    blob(V(0, 0.33 * u, hz + 0.12 * u), U(0.3, 0.08, 0.065), stiff=3)                                      # brow
+    for sx in (1, -1):
+        blob(V(sx * 0.37 * u, -0.04 * u, hz - 0.02 * u), U(0.05, 0.09, 0.13), stiff=3)                     # ears
+        blob(V(sx * 0.2 * u, 0.26 * u, hz - 0.1 * u), U(0.11, 0.09, 0.09), stiff=3)                        # cheekbones
+    # arms
+    a = D['arm'] * m
+    for sd in ('R', 'L'):
+        along('uarm.' + sd, 0.55, (0, 0.13, 0), (0.25 * a, 0.28 * a, 0.5))          # biceps
+        along('uarm.' + sd, 0.45, (0, -0.12, 0), (0.23 * a, 0.24 * a, 0.58))        # triceps
+        along('uarm.' + sd, 0.98, (0, 0, 0), (0.16, 0.16, 0.18))                     # elbow
+        along('farm.' + sd, 0.28, (0, 0.02, 0), (0.23 * a, 0.22 * a, 0.45))          # forearm muscle
+        along('farm.' + sd, 0.78, (0, 0, 0), (0.14, 0.13, 0.32))                     # wrist end
+        along('hand.' + sd, 0.42, (0, 0.03, 0), (0.17, 0.22, 0.26), stiff=2.5)      # fist
+        along('hand.' + sd, 0.55, (0, 0.17, 0), (0.15, 0.08, 0.2), stiff=3)         # knuckles
+    # legs
+    t = D['thigh'] * m ** 0.5
+    for sd, sx in (('R', 1), ('L', -1)):
+        along('thigh.' + sd, 0.38, (0, 0.08, 0), (0.31 * t, 0.34 * t, 0.92))        # quads
+        along('thigh.' + sd, 0.8, (-sx * 0.1, 0.1, 0), (0.2 * t, 0.2 * t, 0.28))    # inner quad above the knee
+        along('thigh.' + sd, 0.45, (0, -0.12, 0), (0.27 * t, 0.26 * t, 0.8))         # hamstrings
+        along('thigh.' + sd, 0.22, (-sx * 0.12, 0, 0), (0.2 * t, 0.24, 0.42))      # adductors
+        along('thigh.' + sd, 1.0, (0, 0.03, 0), (0.2, 0.22, 0.22))                   # knee
+        along('shin.' + sd, 0.3, (0, -0.12, 0), (0.23 * t, 0.26 * t, 0.5))          # calf
+        along('shin.' + sd, 0.42, (0, 0.06, 0), (0.15, 0.15, 0.6))                   # shin front
+        along('shin.' + sd, 0.7, (0, -0.02, 0), (0.15, 0.16, 0.32))                  # lower shin
+        along('shin.' + sd, 0.93, (0, 0, 0), (0.14, 0.16, 0.18))                     # ankle
+        f = EB['foot.' + sd]
+        an = f.head_local
+        blob(an + V(0, -0.08 * u, -0.17 * u), U(0.15, 0.19, 0.17))                              # heel
+        blob(an + V(0, 0.36 * u, -0.2 * u), U(0.18, 0.44, 0.14))                                # foot
+        blob(an + V(0, 0.8 * u, -0.26 * u), U(0.17, 0.16, 0.09), stiff=3)                       # toes
+    bpy.context.view_layer.update()
+    # metaballs -> mesh -> clean voxel remesh -> smooth
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.convert(target='MESH')
+    body = bpy.context.view_layer.objects.active
+    body.name = B.ch + '_body'
+    rm = body.modifiers.new('remesh', 'REMESH')
+    rm.mode = 'VOXEL'
+    rm.voxel_size = max(0.3, 0.042 * u)
+    sm = body.modifiers.new('smooth', 'SMOOTH')
+    sm.factor, sm.iterations = 0.6, 4
+    bpy.ops.object.modifier_apply(modifier='remesh')
+    bpy.ops.object.modifier_apply(modifier='smooth')
+    return body
+
+
+def skin(obj, rig):
+    """Bind a mesh to the skeleton with automatic (heat) weights."""
+    bpy.ops.object.select_all(action='DESELECT')
+    obj.select_set(True)
+    rig.select_set(True)
+    bpy.context.view_layer.objects.active = rig
+    bpy.ops.object.parent_set(type='ARMATURE_AUTO')
+
+
+def bind_to_bone(obj, rig, bone):
+    obj.parent = rig
+    vg = obj.vertex_groups.new(name=bone)
+    vg.add(list(range(len(obj.data.vertices))), 1.0, 'REPLACE')
+    md = obj.modifiers.new('rig', 'ARMATURE')
+    md.object = rig
+
+
+# ------------------------------------------------------------------ clothes, cut from the body and pushed out
+def weights(obj):
+    """Per vertex: dominant bone name and its weight."""
+    names = {g.index: g.name for g in obj.vertex_groups}
+    dom, dw = [], []
+    for v in obj.data.vertices:
+        best, bw = '', 0.0
+        for g in v.groups:
+            if g.weight > bw:
+                best, bw = names.get(g.group, ''), g.weight
+        dom.append(best)
+        dw.append(bw)
+    return dom, dw
+
+
+def shell(body, name, keep, push, region, folds=0.0, fold_axis='Z', rig=None):
+    """Copy the body, keep only the vertices `keep(i, co, bone)` accepts, push it out by `push` px along the normals."""
+    ob = body.copy()
+    ob.data = body.data.copy()
+    ob.name = name
+    for md in list(ob.modifiers):
+        if md.type != 'ARMATURE':
+            ob.modifiers.remove(md)
+    link(ob)
+    dom, _ = weights(body)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.verts.ensure_lookup_table()
+    gone = [v for v in bm.verts if not keep(v.index, v.co, dom[v.index])]
+    bmesh.ops.delete(bm, geom=gone, context='VERTS')
+    bm.normal_update()
+    for v in bm.verts:
+        n = v.normal
+        k = push
+        if folds:   # soft fabric folds: ripples running down the cloth, tighter where it bunches
+            ph = v.co.x * 1.3 + v.co.y * 0.9 if fold_axis == 'Z' else v.co.z * 1.4
+            k += folds * (0.5 + 0.5 * math.sin(ph)) ** 2
+        v.co += n * k
+    bm.to_mesh(ob.data)
+    bm.free()
+    mat(ob, region)
+    sol = ob.modifiers.new('thick', 'SOLIDIFY')
+    sol.thickness = 0.25
+    sol.offset = -1
+    # keep the armature modifier last-but-one order irrelevant: solidify after deform
+    return ob
+
+
+def ring(name, center, axis, radius, thick, region, rig, bone, segs=24, flat=1.0):
+    bpy.ops.mesh.primitive_torus_add(major_radius=radius, minor_radius=thick, major_segments=segs, minor_segments=8,
+                                     location=center)
+    ob = bpy.context.view_layer.objects.active
+    ob.name = name
+    ob.rotation_mode = 'QUATERNION'
+    ob.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(Vector(axis).normalized())
+    ob.scale = (1, 1, flat)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    mat(ob, region)
+    bind_to_bone(ob, rig, bone)
+    return ob
+
+
+def ellipsoid(name, center, h, region, rig, bone, axis=None):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, location=center)
+    ob = bpy.context.view_layer.objects.active
+    ob.name = name
+    ob.scale = h
+    if axis is not None:
+        ob.rotation_mode = 'QUATERNION'
+        ob.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(Vector(axis).normalized())
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    mat(ob, region)
+    bind_to_bone(ob, rig, bone)
+    return ob
+
+
+def cone(name, base, tip, r, region, rig, bone):
+    d = Vector(tip) - Vector(base)
+    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=r, radius2=0, depth=d.length, location=Vector(base) + d / 2)
+    ob = bpy.context.view_layer.objects.active
+    ob.name = name
+    ob.rotation_mode = 'QUATERNION'
+    ob.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(d.normalized())
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    mat(ob, region)
+    bind_to_bone(ob, rig, bone)
+    return ob
+
+
+def dress(B, body, rig):
+    u, z, D = B.u, B.z, B.d
+    O = D['outfit']
+    lim = lambda *names: (lambda i, co, b: b.split('.')[0] in names)
+    arm_t = lambda co, sd: None
+    EB = {b.name: b for b in rig.data.bones}
+
+    def t_on(bn, co):   # 0 at the bone head, 1 at its tail
+        b = EB[bn]
+        a, c = b.head_local, b.tail_local
+        return (co - a).dot(c - a) / max(1e-6, (c - a).length_squared)
+
+    torso = ('pelvis', 'spine1', 'chest', 'clav')
+    sideb = lambda b: b.split('.')[1] if '.' in b else ''
+    out = []
+    if 'vest' in O:      # sleeveless vest, open in a V at the front
+        out.append(shell(body, 'vest', lambda i, co, b: (b.split('.')[0] in torso) and z['waist'] - 0.25 * u < co.z < z['neck'] + 0.05 * u
+                         and not (co.y > 0.2 * u and abs(co.x) < 0.04 * u + 0.35 * u * max(0, (co.z - z['chest'] + 0.6 * u) / (1.2 * u))),
+                         0.35, REG['top'], folds=0.25))
+    if 'tank' in O:      # athletic tank top
+        out.append(shell(body, 'tanktop', lambda i, co, b: b.split('.')[0] in ('pelvis', 'spine1', 'chest') and z['waist'] - 0.3 * u < co.z < z['shoulder'] + 0.1 * u
+                         and not (co.z > z['chest'] + 0.3 * u and abs(co.x) > 0.5 * u), 0.22, REG['top']))
+    if 'undershirt' in O:
+        out.append(shell(body, 'undershirt', lambda i, co, b: (b.split('.')[0] in torso) and z['waist'] - 0.3 * u < co.z < z['neck'] + 0.1 * u, 0.18, REG['top2']))
+    if 'coat' in O:      # long open coat: sleeves to the forearm, skirt to the knee, open down the front
+        def coat(i, co, b):
+            nm = b.split('.')[0]
+            if co.y > 0.25 * u and abs(co.x) < 0.38 * u and co.z < z['neck'] - 0.1 * u:
+                return False
+            if nm in torso:
+                return co.z > z['hip'] - 0.4 * u
+            if nm in ('uarm',):
+                return True
+            if nm == 'farm':
+                return t_on('farm.' + sideb(b), co) < 0.45
+            if nm == 'thigh':
+                return t_on('thigh.' + sideb(b), co) < 0.72
+            return False
+        out.append(shell(body, 'coat', coat, 0.75, REG['top'], folds=0.45))
+    if 'singlet' in O:   # wrestling singlet: two straps, striped
+        def singlet(i, co, b):
+            nm = b.split('.')[0]
+            if nm in torso:
+                if co.z < z['chest'] - 0.2 * u:
+                    return True
+                return abs(abs(co.x) - 0.42 * u) < 0.16 * u or co.z < z['chest'] + 0.05 * u and abs(co.x) < 0.6 * u
+            if nm == 'thigh':
+                return t_on('thigh.' + sideb(b), co) < 0.32
+            return False
+        sg = shell(body, 'singlet', singlet, 0.2, REG['top'])
+        stripe(sg, B, REG['accent'])
+        out.append(sg)
+    if 'pants' in O:     # loose trousers gathered at the ankle
+        def pants(i, co, b):
+            nm = b.split('.')[0]
+            if nm in ('thigh',):
+                return True
+            if nm == 'shin':
+                return co.z > z['ankle'] + 0.22 * u
+            return nm in ('pelvis',) and co.z < z['waist'] - 0.05 * u
+        out.append(shell(body, 'pants', pants, 0.32 if B.ch != 'coach' else 0.25, REG['pants'], folds=0.3))
+    if 'shorts' in O:    # loose kickboxing shorts
+        def shorts(i, co, b):
+            nm = b.split('.')[0]
+            if nm == 'thigh':
+                return t_on('thigh.' + sideb(b), co) < 0.55
+            return nm == 'pelvis' and co.z < z['waist'] - 0.05 * u
+        sh = shell(body, 'shorts', shorts, 0.8, REG['pants'], folds=0.5)
+        out.append(sh)
+    for sd in ('R', 'L'):
+        if 'wraps' in O:
+            out.append(shell(body, 'wrap.' + sd, lambda i, co, b, sd=sd: b == 'farm.' + sd and t_on('farm.' + sd, co) > 0.35 or b == 'hand.' + sd and t_on('hand.' + sd, co) < 0.3,
+                             0.22, REG['accent'], folds=0.18, fold_axis='X'))
+        if 'tapehands' in O:
+            out.append(shell(body, 'tape.' + sd, lambda i, co, b, sd=sd: b == 'hand.' + sd or b == 'farm.' + sd and t_on('farm.' + sd, co) > 0.78, 0.15, REG['accent']))
+        if 'tapeshins' in O:
+            out.append(shell(body, 'shintape.' + sd, lambda i, co, b, sd=sd: b == 'shin.' + sd and 0.45 < t_on('shin.' + sd, co) < 1.02, 0.16, REG['accent'], folds=0.15, fold_axis='X'))
+        if 'gauntlets' in O:   # armoured forearms with a glowing band
+            g = shell(body, 'gauntlet.' + sd, lambda i, co, b, sd=sd: b == 'farm.' + sd and t_on('farm.' + sd, co) > 0.25 or b == 'hand.' + sd and t_on('hand.' + sd, co) < 0.25,
+                      0.5, REG['dark'])
+            out.append(g)
+            fb = EB['farm.' + sd]
+            for tt in (0.45, 0.8):
+                p = fb.head_local.lerp(fb.tail_local, tt)
+                ring('glow.' + sd + str(tt), p, fb.tail_local - fb.head_local, 0.27 * u * D['arm'], 0.08 * u, REG['glow'], rig, 'farm.' + sd)
+        if 'cuffs' in O:       # wrist cuffs with studs
+            fb = EB['farm.' + sd]
+            p = fb.head_local.lerp(fb.tail_local, 0.78)
+            ring('cuff.' + sd, p, fb.tail_local - fb.head_local, 0.24 * u * D['arm'], 0.13 * u, REG['dark'], rig, 'farm.' + sd, flat=2.2)
+            for k in range(5):
+                ang = k / 5 * math.tau
+                ax = (fb.tail_local - fb.head_local).normalized()
+                q = ax.orthogonal().normalized()
+                q2 = ax.cross(q)
+                ellipsoid('stud.' + sd + str(k), p + (q * math.cos(ang) + q2 * math.sin(ang)) * 0.36 * u * D['arm'], (0.06 * u,) * 3, REG['metal'], rig, 'farm.' + sd)
+        if 'shoes' in O:
+            out.append(shell(body, 'shoe.' + sd, lambda i, co, b, sd=sd: b in ('foot.' + sd, 'toe.' + sd) or b == 'shin.' + sd and co.z < z['ankle'] + 0.1 * u, 0.18, REG['accent']))
+        if 'boots' in O or 'boots2' in O:
+            out.append(shell(body, 'boot.' + sd, lambda i, co, b, sd=sd: b in ('foot.' + sd, 'toe.' + sd) or b == 'shin.' + sd and t_on('shin.' + sd, co) > (0.45 if 'boots2' in O else 0.7),
+                             0.32, REG['dark'] if 'boots2' not in O else REG['pants'], folds=0.2, fold_axis='X'))
+            if 'boots2' in O:   # laces up the front
+                sb = EB['shin.' + sd]
+                for k in range(4):
+                    tt = 0.55 + k * 0.12
+                    p = sb.head_local.lerp(sb.tail_local, tt) + Vector((0, 0.27 * u * D['thigh'], 0))
+                    ellipsoid('lace.' + sd + str(k), p, (0.16 * u, 0.04 * u, 0.035 * u), REG['accent'], rig, 'shin.' + sd)
+    if 'belt' in O or 'sash' in O:
+        ring('belt', (0, 0.03 * u, z['waist'] - 0.25 * u), (0, 0, 1), 0.62 * u * D['waist'], 0.11 * u, REG['dark'] if 'belt' in O else REG['accent'], rig, 'pelvis', segs=32, flat=1.6)
+    if 'liftbelt' in O:
+        ring('liftbelt', (0, 0.02 * u, z['waist'] - 0.15 * u), (0, 0, 1), 0.66 * u * D['waist'], 0.17 * u, REG['dark'], rig, 'pelvis', segs=32, flat=2.6)
+        ellipsoid('buckle', (0, 0.84 * u * D['waist'], z['waist'] - 0.15 * u), (0.16 * u, 0.06 * u, 0.13 * u), REG['metal'], rig, 'pelvis')
+    if 'chain' in O:     # heavy chain looped round the belt
+        n = 16
+        for k in range(n):
+            ang = k / n * math.tau
+            p = Vector((math.cos(ang) * 0.74 * u * D['waist'], math.sin(ang) * 0.74 * u * D['waist'] + 0.02 * u, z['waist'] - 0.42 * u - 0.12 * u * (1 + math.sin(ang))))
+            ax = Vector((-math.sin(ang), math.cos(ang), 0)) if k % 2 == 0 else Vector((0, 0, 1))
+            ring('link%d' % k, p, ax, 0.1 * u, 0.035 * u, REG['metal'], rig, 'pelvis', segs=10)
+    if 'collar' in O:    # standing coat collar
+        ring('collar', (0, -0.02 * u, z['neck'] + 0.05 * u), (0, 0.25, 1), 0.36 * u * D['neck'], 0.1 * u, REG['top'], rig, 'chest', flat=3.0)
+    if 'headband' in O:
+        hz = z['chin'] + 0.45 * u
+        ring('headband', (0, -0.02 * u, hz + 0.3 * u), (0, -0.35, 1), 0.43 * u, 0.055 * u, REG['accent'], rig, 'head', flat=1.6)
+    for ob in out:
+        pass
+    return out
+
+
+def stripe(ob, B, region):
+    """Bold diagonal bands on the singlet: faces in alternate bands take the accent material."""
+    if len(ob.data.materials) < 2:
+        ob.data.materials.append(material(region))
+    for p in ob.data.polygons:
+        c = p.center
+        band = int(math.floor((c.z + c.x * 0.6) / (0.42 * B.u)))
+        p.material_index = 1 if band % 3 == 0 else 0
+
+
+def face_and_hair(B, rig, ch):
+    u, z, D = B.u, B.z, B.d
+    hz = z['chin'] + 0.45 * u
+    # eyes and brows: small dark shapes set into the face
+    for sx in (1, -1):
+        ellipsoid('eyewhite.%d' % sx, (sx * 0.155 * u, 0.355 * u, hz + 0.01 * u), (0.095 * u, 0.04 * u, 0.06 * u), REG['white'], rig, 'head')
+        ellipsoid('eye.%d' % sx, (sx * 0.14 * u, 0.385 * u, hz + 0.0 * u), (0.045 * u, 0.025 * u, 0.055 * u), REG['eye'], rig, 'head')
+        ellipsoid('brow.%d' % sx, (sx * 0.16 * u, 0.385 * u, hz + 0.1 * u), (0.12 * u, 0.05 * u, 0.035 * u), REG['hair'], rig, 'head',
+                  axis=(0, 0.2, 1))
+    ellipsoid('mouth', (0, 0.36 * u, z['chin'] + 0.16 * u), (0.08 * u, 0.03 * u, 0.018 * u), REG['eye'], rig, 'head')
+    style = D['hair']
+    top = z['headtop']
+
+    def cap(name, lo, back=0.0, h=0.06, front=0.32):
+        # a skull cap of hair, sitting just over the cranium
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, location=(0, -0.04 * u - back * u, hz + 0.08 * u))
+        ob = bpy.context.view_layer.objects.active
+        ob.name = name
+        ob.scale = (0.43 * u, 0.5 * u, 0.48 * u + h * u)
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        gone = [v for v in bm.verts if v.co.z < hz + lo * u or (v.co.y > front * u and v.co.z < hz + 0.28 * u)]
+        bmesh.ops.delete(bm, geom=gone, context='VERTS')
+        bm.to_mesh(ob.data)
+        bm.free()
+        mat(ob, REG['hair'])
+        bind_to_bone(ob, rig, 'head')
+        return ob
+
+    if style == 'spiky':
+        cap('hair', -0.05)
+        for k in range(11):
+            ang = (k / 10 - 0.5) * 2.4
+            base = Vector((math.sin(ang) * 0.3 * u, -0.05 * u + math.cos(ang) * 0.05 * u - 0.12 * u * abs(ang), top - 0.25 * u))
+            tip = base + Vector((math.sin(ang) * 0.25 * u, -0.38 * u - 0.1 * u * (k % 2), 0.28 * u + 0.08 * u * (k % 3)))
+            cone('spike%d' % k, base, tip, 0.15 * u, REG['hair'], rig, 'head')
+    elif style == 'swept':
+        cap('hair', -0.15, back=0.03)
+        for k in range(9):
+            ang = (k / 8 - 0.5) * 2.0
+            base = Vector((math.sin(ang) * 0.32 * u, 0.25 * u - 0.05 * u * abs(ang), top - 0.18 * u))
+            tip = base + Vector((math.sin(ang) * 0.2 * u, -0.75 * u, -0.05 * u - 0.12 * u * (k % 3)))
+            cone('lock%d' % k, base, tip, 0.17 * u, REG['hair'], rig, 'head')
+    elif style == 'crop':
+        cap('hair', 0.05, h=0.03, front=0.28)
+        ellipsoid('goatee', (0, 0.31 * u, z['chin'] + 0.05 * u), (0.1 * u, 0.06 * u, 0.12 * u), REG['hair'], rig, 'head')
+    elif style == 'beard':
+        cap('hair', 0.1, h=0.02)
+        ellipsoid('topknot', (0, -0.35 * u, top - 0.05 * u), (0.16 * u, 0.16 * u, 0.14 * u), REG['hair'], rig, 'head')
+        ellipsoid('beard', (0, 0.22 * u, z['chin'] + 0.12 * u), (0.3 * u, 0.2 * u, 0.24 * u), REG['hair'], rig, 'head')
+        ellipsoid('moustache', (0, 0.38 * u, z['chin'] + 0.25 * u), (0.14 * u, 0.05 * u, 0.04 * u), REG['hair'], rig, 'head')
+
+
+# ------------------------------------------------------------------ the ID shader
+_MATS = {}
+
+
+def material(region):
+    if region in _MATS:
+        return _MATS[region]
+    m = bpy.data.materials.new('id%d' % region)
+    m.use_nodes = True
+    nt = m.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    N = nt.nodes.new
+    out = N('ShaderNodeOutputMaterial')
+    em = N('ShaderNodeEmission')
+    geo = N('ShaderNodeNewGeometry')
+    comb = N('ShaderNodeCombineXYZ')
+    nt.links.new(em.outputs[0], out.inputs[0])
+    # tone: 0 shadow, 1 mid, 2 light, 3 rim
+    dk = N('ShaderNodeVectorMath'); dk.operation = 'DOT_PRODUCT'; dk.inputs[1].default_value = KEY
+    dr = N('ShaderNodeVectorMath'); dr.operation = 'DOT_PRODUCT'; dr.inputs[1].default_value = RIM
+    dv = N('ShaderNodeVectorMath'); dv.operation = 'DOT_PRODUCT'
+    nt.links.new(geo.outputs['Normal'], dk.inputs[0])
+    nt.links.new(geo.outputs['Normal'], dr.inputs[0])
+    nt.links.new(geo.outputs['Normal'], dv.inputs[0])
+    nt.links.new(geo.outputs['Incoming'], dv.inputs[1])
+    g1 = N('ShaderNodeMath'); g1.operation = 'GREATER_THAN'; g1.inputs[1].default_value = 0.08
+    g2 = N('ShaderNodeMath'); g2.operation = 'GREATER_THAN'; g2.inputs[1].default_value = 0.6
+    nt.links.new(dk.outputs['Value'], g1.inputs[0])
+    nt.links.new(dk.outputs['Value'], g2.inputs[0])
+    tone = N('ShaderNodeMath'); tone.operation = 'ADD'
+    nt.links.new(g1.outputs[0], tone.inputs[0])
+    nt.links.new(g2.outputs[0], tone.inputs[1])
+    r1 = N('ShaderNodeMath'); r1.operation = 'GREATER_THAN'; r1.inputs[1].default_value = 0.42
+    nt.links.new(dr.outputs['Value'], r1.inputs[0])
+    r2 = N('ShaderNodeMath'); r2.operation = 'LESS_THAN'; r2.inputs[1].default_value = 0.42
+    ab = N('ShaderNodeMath'); ab.operation = 'ABSOLUTE'
+    nt.links.new(dv.outputs['Value'], ab.inputs[0])
+    nt.links.new(ab.outputs[0], r2.inputs[0])
+    rim = N('ShaderNodeMath'); rim.operation = 'MULTIPLY'
+    nt.links.new(r1.outputs[0], rim.inputs[0])
+    nt.links.new(r2.outputs[0], rim.inputs[1])
+    # final tone = rim ? 3 : tone
+    mix = N('ShaderNodeMix'); mix.data_type = 'FLOAT'
+    nt.links.new(rim.outputs[0], mix.inputs['Factor'])
+    nt.links.new(tone.outputs[0], mix.inputs[2])
+    mix.inputs[3].default_value = 3.0
+    if region in (REG['glow'], REG['eye'], REG['white']):
+        mix.inputs[2].default_value = 2.0
+        for l in list(nt.links):
+            if l.to_node == mix and l.to_socket == mix.inputs[2]:
+                nt.links.remove(l)
+        if region in (REG['eye'], REG['white']):
+            mix.inputs[3].default_value = 2.0
+    g = N('ShaderNodeMath'); g.operation = 'MULTIPLY_ADD'; g.inputs[1].default_value = 0.2; g.inputs[2].default_value = 0.2
+    nt.links.new(mix.outputs[0], g.inputs[0])
+    comb.inputs[0].default_value = region / 16.0
+    nt.links.new(g.outputs[0], comb.inputs[1])
+    comb.inputs[2].default_value = 0.5
+    nt.links.new(comb.outputs[0], em.inputs['Color'])
+    em.inputs['Strength'].default_value = 1.0
+    _MATS[region] = m
+    return m
+
+
+def mat(ob, region):
+    ob.data.materials.clear()
+    ob.data.materials.append(material(region))
+
+
+# ------------------------------------------------------------------ camera, render settings, ink lines
+def setup_render(ch):
+    w, h, ax, ay = CELLS['chars'][ch]['frame']
+    sc = bpy.context.scene
+    sc.render.engine = 'BLENDER_EEVEE' if 'BLENDER_EEVEE' in [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items] else 'BLENDER_EEVEE_NEXT'
+    sc.render.resolution_x, sc.render.resolution_y = w * SS, h * SS
+    sc.render.resolution_percentage = 100
+    sc.render.film_transparent = True
+    sc.render.dither_intensity = 0.0
+    sc.render.filter_size = 0.01
+    try:
+        sc.eevee.taa_render_samples = 1
+    except Exception:
+        pass
+    sc.view_settings.view_transform = 'Standard'
+    sc.view_settings.look = 'None'
+    sc.view_settings.exposure = 0
+    sc.view_settings.gamma = 1
+    sc.render.image_settings.file_format = 'PNG'
+    sc.render.image_settings.color_mode = 'RGBA'
+    sc.render.image_settings.color_depth = '8'
+    sc.world = sc.world or bpy.data.worlds.new('w')
+    sc.world.use_nodes = False
+    sc.world.color = (0, 0, 0)
+    # ink: Freestyle draws the silhouette, inner contours, creases and the borders between materials
+    sc.render.use_freestyle = True
+    sc.render.line_thickness_mode = 'ABSOLUTE'
+    sc.render.line_thickness = 1.0
+    vl = sc.view_layers[0]
+    vl.use_freestyle = True
+    fs = vl.freestyle_settings
+    fs.crease_angle = math.radians(128)
+    ls = fs.linesets[0] if fs.linesets else fs.linesets.new('ink')
+    ls.select_by_visibility = True
+    ls.visibility = 'VISIBLE'
+    ls.select_silhouette = True
+    ls.select_border = True
+    ls.select_crease = True
+    ls.select_material_boundary = True
+    ls.select_contour = True
+    ls.linestyle.color = (0, 0, 0)
+    ls.linestyle.thickness = 3.0
+    ls.linestyle.thickness_position = 'INSIDE'
+    ls.linestyle.alpha = 1.0
+    cam = bpy.data.cameras.new('cam')
+    cam.type = 'ORTHO'
+    cam.ortho_scale = max(w, h)
+    co = link(bpy.data.objects.new('cam', cam))
+    co.location = (w / 2 - ax, -400, ay - h / 2)
+    co.rotation_euler = (math.radians(90), 0, 0)
+    cam.clip_start, cam.clip_end = 1, 1000
+    sc.camera = co
+
+
+# ------------------------------------------------------------------ posing from the game's numbers
+class Poser:
+    def __init__(self, B, rig, turn):
+        self.B, self.rig, self.turn = B, rig, turn
+        self.rest = {b.name: b.matrix_local.to_quaternion() for b in rig.data.bones}
+        self.dir = {b.name: (b.tail_local - b.head_local).normalized() for b in rig.data.bones}
+        self.order = [b.name for b in rig.data.bones]   # parents come first
+
+    def pose(self, f):
+        lean, head, aF0, aF1, aB0, aB1, lF0, lF1, lB0, lB1, dy, dx, mode = f
+        B, rig, R = self.B, self.rig, math.radians
+        Xq = lambda a: Quaternion((1, 0, 0), a)
+        Zq = lambda a: Quaternion((0, 0, 1), a)
+        Dw = {}
+        # spine lean, spread down the back; positive lean = forward
+        L = -R(lean)
+        reach = lambda a0, a1: math.sin(R(a0)) + math.sin(R(a0 + a1))
+        tw = max(-0.6, min(0.6, (reach(aB0, aB1) - reach(aF0, aF1)) * 0.3 + (max(0, math.sin(R(lB0))) - max(0, math.sin(R(lF0)))) * 0.35))
+        Dw['pelvis'] = Zq(-tw * 0.3) @ Xq(L * 0.1)
+        Dw['spine1'] = Zq(-tw * 0.65) @ Xq(L * 0.45)
+        Dw['chest'] = Zq(-tw) @ Xq(L * 0.9)
+        Dw['neck'] = Zq(-tw * 0.5) @ Xq(L * 0.9 - R(head) * 0.4)
+        Dw['head'] = Zq(R(-22)) @ Xq(L * 0.4 - R(head) * 0.8)    # the head turns a little toward the viewer, stays on target
+        vec = lambda a, lat: Vector((lat, math.sin(R(a)), -math.cos(R(a)))).normalized()
+
+        def limb(up, lo, a0, a1, sx, lat0, lat1):
+            d0, d1 = vec(a0, sx * lat0), vec(a0 + a1, sx * lat1)
+            Q0 = self.dir[up].rotation_difference(d0)
+            Dw[up] = Q0
+            Dw[lo] = (Q0 @ self.dir[lo]).rotation_difference(d1) @ Q0
+            return Dw[lo]
+
+        limb('uarm.R', 'farm.R', aF0, aF1, 1, 0.34, 0.12)
+        limb('uarm.L', 'farm.L', aB0, aB1, -1, 0.34, 0.12)
+        limb('thigh.R', 'shin.R', lF0, lF1, 1, 0.3, 0.2)
+        limb('thigh.L', 'shin.L', lB0, lB1, -1, 0.3, 0.2)
+        tp = 0.5 if mode == 1 else 0.9 if mode == 2 else 0.0
+        for sd in ('R', 'L'):
+            Dw['foot.' + sd] = Xq(-tp) @ Quaternion()
+            # the fist keeps lining up with the forearm, turned slightly in
+            Dw['hand.' + sd] = Dw['farm.' + sd]
+        # apply: basis = rest^-1 * Dparent^-1 * D * rest
+        D = {}
+        for n in self.order:
+            b = rig.data.bones[n]
+            p = b.parent.name if b.parent else None
+            Dp = D[p] if p else Quaternion()
+            Db = Dw.get(n, Dp)
+            D[n] = Db
+            Rr = self.rest[n]
+            rig.pose.bones[n].rotation_quaternion = Rr.inverted() @ Dp.inverted() @ Db @ Rr
+        # place it: stand on the floor, or hang at the jump height, or lie flat
+        self.turn.location = (0, 0, 0)
+        bpy.context.view_layer.update()
+        M = rig.matrix_world
+        P = lambda n, tail=False: M @ (rig.pose.bones[n].tail if tail else rig.pose.bones[n].head)
+        low = min(min(P('foot.' + sd).z - B.z['ankle'], P('toe.' + sd, True).z - B.u * 0.08) for sd in ('R', 'L'))
+        hip = P('pelvis')
+        s = B.s
+        if mode == 2:
+            hz = 9 * s
+        elif mode == 1:
+            hz = max(hip.z - low + 2, 46 * s - dy * s)
+        else:
+            hz = hip.z - low
+        self.turn.location = (dx * ZOOM - hip.x, -hip.y, hz - hip.z)
+        bpy.context.view_layer.update()
+        wa, ne = P('spine1'), P('neck')
+        return [round(wa.x - 3.5 * s), round(wa.z + 1), round(ne.x + 2.5 * s), round(ne.z - 2 * s)]
+
+
+# ------------------------------------------------------------------ build
+STATE = {}
+
+
+def build(ch):
+    t0 = time.time()
+    clear()
+    _MATS.clear()
+    B = Body(ch)
+    rig = build_armature(B)
+    body = build_body_mesh(B, rig)
+    mat(body, REG['skin'])
+    skin(body, rig)
+    dress(B, body, rig)
+    face_and_hair(B, rig, ch)
+    # one turn-table empty holds the whole fighter: it yaws them toward the camera and places them on the floor
+    turn = link(bpy.data.objects.new('turn', None))
+    turn.rotation_euler = (0, 0, -(math.pi / 2 + YAW))
+    rig.parent = turn
+    setup_render(ch)
+    STATE.update(ch=ch, B=B, rig=rig, body=body, turn=turn, poser=Poser(B, rig, turn))
+    return dict(ch=ch, u=round(B.u, 2), height=round(B.H, 1), seconds=round(time.time() - t0, 1),
+                verts=len(body.data.vertices), objects=len(bpy.data.objects))
+
+
+def frame_index(row, i):
+    k = 0
+    for name, n in CELLS['rows']:
+        if name == row:
+            return k + i
+        k += n
+    raise KeyError(row)
+
+
+def render_cell(f, path):
+    sc = bpy.context.scene
+    anc = STATE['poser'].pose(f)
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+    return anc
+
+
+def shrink(path, w, h):
+    """Load a 4x render and shrink it: each pixel takes the most common of its 16 samples; ink wins when it covers a third."""
+    img = bpy.data.images.load(path, check_existing=False)
+    a = (np.array(img.pixels[:], dtype=np.float32).reshape(h * SS, w * SS, 4) * 255 + 0.5).astype(np.uint32)
+    bpy.data.images.remove(img)
+    a = a[::-1]
+    op = a[..., 3] >= 128
+    key = np.where(op, (a[..., 0] << 16) | (a[..., 1] << 8) | a[..., 2] | (1 << 24), 0)
+    blk = key.reshape(h, SS, w, SS).transpose(0, 2, 1, 3).reshape(h, w, SS * SS)
+    srt = np.sort(blk, axis=2)
+    cnt = (srt[:, :, :, None] == srt[:, :, None, :]).sum(3)
+    best = np.take_along_axis(srt, cnt.argmax(2)[..., None], 2)[..., 0]
+    clear_n = (blk == 0).sum(2)
+    ink = (((blk >> 16) & 255) < 24) & (((blk >> 8) & 255) < 24) & (blk != 0)
+    ink_n = ink.sum(2)
+    out = np.zeros((h, w, 4), np.uint8)
+    solid = clear_n <= SS * SS // 2
+    out[..., 0] = (best >> 16) & 255
+    out[..., 1] = (best >> 8) & 255
+    out[..., 2] = best & 255
+    out[..., 3] = np.where(solid & (best != 0), 255, 0)
+    inked = solid & (ink_n >= 5)
+    out[inked] = (0, 0, 0, 255)
+    return out
+
+
+def save_png(arr, path):
+    h, w = arr.shape[:2]
+    img = bpy.data.images.new('tmp', w, h, alpha=True)
+    img.pixels[:] = (arr[::-1].astype(np.float32) / 255.0).ravel()
+    img.filepath_raw = path
+    img.file_format = 'PNG'
+    img.save()
+    bpy.data.images.remove(img)
+
+
+def preview(ch, cells, name='preview'):
+    """Render a handful of cells, e.g. [('idle',0),('sHK',5)], side by side."""
+    if STATE.get('ch') != ch:
+        build(ch)
+    w, h = CELLS['chars'][ch]['frame'][:2]
+    tmp = os.path.join(ROOT, 'out', '_cell.png')
+    strip = np.zeros((h, w * len(cells), 4), np.uint8)
+    t0 = time.time()
+    for k, (row, i) in enumerate(cells):
+        f = CELLS['chars'][ch]['frames'][frame_index(row, i)]
+        render_cell(f, tmp)
+        strip[:, k * w:(k + 1) * w] = shrink(tmp, w, h)
+    save_png(strip, os.path.join(ROOT, 'out', name + '_' + ch + '.png'))
+    return dict(seconds=round(time.time() - t0, 1))
+
+
+# ------------------------------------------------------------------ the whole sheet, a frame per timer tick
+JOB = {}
+
+
+def sheet_job(ch):
+    if STATE.get('ch') != ch:
+        build(ch)
+    w, h = CELLS['chars'][ch]['frame'][:2]
+    cols = max(n for _, n in CELLS['rows'])
+    JOB.clear()
+    JOB.update(ch=ch, w=w, h=h, k=0, frames=CELLS['chars'][ch]['frames'], sheet=np.zeros((h * len(CELLS['rows']), w * cols, 4), np.uint8),
+               anchors={}, cells=[(r, i, ri) for ri, (r, n) in enumerate(CELLS['rows']) for i in range(n)], t0=time.time(), done=False, err=None)
+
+    def tick():
+        try:
+            if JOB['k'] >= len(JOB['cells']):
+                save_png(JOB['sheet'], os.path.join(ROOT, 'out', ch + '_id.png'))
+                json.dump(JOB['anchors'], open(os.path.join(ROOT, 'out', ch + '_anchors.json'), 'w'))
+                JOB['done'] = True
+                return None
+            r, i, ri = JOB['cells'][JOB['k']]
+            tmp = os.path.join(ROOT, 'out', '_cell.png')
+            anc = render_cell(JOB['frames'][JOB['k']], tmp)
+            JOB['sheet'][ri * h:(ri + 1) * h, i * w:(i + 1) * w] = shrink(tmp, w, h)
+            JOB['anchors'].setdefault(r, []).extend(anc)
+            JOB['k'] += 1
+            return 0.01
+        except Exception as e:
+            import traceback
+            JOB['err'] = traceback.format_exc()
+            return None
+
+    bpy.app.timers.register(tick, first_interval=0.1)
+    return dict(started=ch, cells=len(JOB['cells']))
+
+
+def job_status():
+    return dict(ch=JOB.get('ch'), k=JOB.get('k'), n=len(JOB.get('cells', [])), done=JOB.get('done'), err=JOB.get('err'),
+                seconds=round(time.time() - JOB.get('t0', time.time()), 1))
+
+
+# ------------------------------------------------------------------ portraits for the HUD and the select screen
+def portrait(ch, size=64):
+    """Head and shoulders, turned further toward the viewer, rendered as an ID image like the sprites."""
+    if STATE.get('ch') != ch:
+        build(ch)
+    B, turn, sc = STATE['B'], STATE['turn'], bpy.context.scene
+    f = CELLS['chars'][ch]['frames'][frame_index('idle', 0)]
+    STATE['poser'].pose(f)
+    keep = (tuple(turn.rotation_euler), sc.camera.location.copy(), sc.camera.data.ortho_scale, sc.render.resolution_x, sc.render.resolution_y)
+    turn.rotation_euler = (0, 0, -(math.pi / 2 + math.radians(62)))
+    bpy.context.view_layer.update()
+    M = STATE['rig'].matrix_world
+    neck = M @ STATE['rig'].pose.bones['head'].head
+    sc.camera.location = (neck.x + 0.1 * B.u, -400, neck.z + 0.25 * B.u)
+    sc.camera.data.ortho_scale = 2.2 * B.u * (1.15 if ch == 'tank' else 1.0)
+    sc.render.resolution_x = sc.render.resolution_y = size * SS
+    tmp = os.path.join(ROOT, 'out', '_cell.png')
+    sc.render.filepath = tmp
+    bpy.ops.render.render(write_still=True)
+    save_png(shrink(tmp, size, size), os.path.join(ROOT, 'out', ch + '_portrait_id.png'))
+    turn.rotation_euler = keep[0]
+    sc.camera.location, sc.camera.data.ortho_scale = keep[1], keep[2]
+    sc.render.resolution_x, sc.render.resolution_y = keep[3], keep[4]
+    return dict(portrait=ch)
+
+
+def sheet_chunk(ch, n=25):
+    """Render the next n cells of the sheet in this call (steady and easy to watch); saves the sheet when complete."""
+    if STATE.get('ch') != ch:
+        build(ch)
+    w, h = CELLS['chars'][ch]['frame'][:2]
+    if JOB.get('ch') != ch or JOB.get('mode') != 'chunk':
+        cols = max(k for _, k in CELLS['rows'])
+        JOB.clear()
+        JOB.update(ch=ch, mode='chunk', k=0, sheet=np.zeros((h * len(CELLS['rows']), w * cols, 4), np.uint8), anchors={},
+                   cells=[(r, i, ri) for ri, (r, k) in enumerate(CELLS['rows']) for i in range(k)], done=False)
+    t0 = time.time()
+    tmp = os.path.join(ROOT, 'out', '_cell.png')
+    frames = CELLS['chars'][ch]['frames']
+    end = min(len(JOB['cells']), JOB['k'] + n)
+    while JOB['k'] < end:
+        r, i, ri = JOB['cells'][JOB['k']]
+        anc = render_cell(frames[JOB['k']], tmp)
+        JOB['sheet'][ri * h:(ri + 1) * h, i * w:(i + 1) * w] = shrink(tmp, w, h)
+        JOB['anchors'].setdefault(r, []).extend(anc)
+        JOB['k'] += 1
+    if JOB['k'] >= len(JOB['cells']) and not JOB['done']:
+        save_png(JOB['sheet'], os.path.join(ROOT, 'out', ch + '_id.png'))
+        json.dump(JOB['anchors'], open(os.path.join(ROOT, 'out', ch + '_anchors.json'), 'w'))
+        JOB['done'] = True
+    return dict(ch=ch, k=JOB['k'], n=len(JOB['cells']), done=JOB['done'], seconds=round(time.time() - t0, 1))

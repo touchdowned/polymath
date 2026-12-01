@@ -18,8 +18,9 @@ const SRC=(typeof document!=='undefined'&&document.currentScript&&document.curre
    height matches the fighter's hurtbox, which keeps hitboxes lined up with what you see
    (turn on "Hitbox overlay" in Training to check).
 
-   The shipped sheets are made by the sprite studio in web/sprite_studio: sculpted 3D bodies (MakeHuman's CC0 base mesh,
-   reshaped per fighter) posed for every frame, lit, outlined and reduced to pixel art. Swap in your own files any time.
+   The shipped sheets are modelled, rigged, posed and rendered in Blender by web/sprite_studio/blender/fighters.py
+   (bodies sculpted from muscle shapes, clothes and gear modelled on top, toon-shaded with ink lines, shrunk to pixel art).
+   assets/fighters/atlas.json lists every animation's row, frame count and speed. Swap in your own files any time.
    A fighter with an empty `sheets` list, or a sheet that fails to load, is drawn with the built-in figure instead. To get a template PNG in exactly this layout, run in the
    browser console on the Games page:   PMFight.downloadSheet('ace', 0)
    ===================================================================================================== */
