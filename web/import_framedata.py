@@ -9,10 +9,10 @@ import json, os, re, sys
 src = json.load(open(sys.argv[1])); HERE = os.path.dirname(os.path.abspath(__file__)); JS = os.path.join(HERE, '..', 'app', 'fighter.js')
 WHO = {'ace': 'Ryu', 'jab': 'Ken', 'coach': 'Urien', 'tank': 'Hugo'}
 num = lambda v: (int(re.match(r'-?\d+', str(v)).group()) if v is not None and re.match(r'-?\d+', str(v)) else None)
-def row(m):          # [startup, active, recovery, onHit, onBlock, damage, stun, special-cancel, self-chain, knocks down]
+def row(m):          # [startup, active, recovery, onHit, onBlock, damage, stun, special-cancel, self-chain, knocks down, kara range]
     xx = m.get('xx') or []
     return [num(m.get('startup')), num(m.get('active')), num(m.get('recovery')), num(m.get('onHit')), num(m.get('onBlock')), num(m.get('dmg')), num(m.get('stun')),
-            1 if ('sp' in xx or 'su' in xx) else 0, 1 if 'self' in xx else 0, 1 if str(m.get('onHit')) == 'D' else 0]
+            1 if ('sp' in xx or 'su' in xx) else 0, 1 if 'self' in xx else 0, 1 if str(m.get('onHit')) == 'D' else 0, num(m.get('karaRange')) or 0]
 CMD = {'ace': ['Sakotsu Wari', 'Kyuubi Kudaki'], 'jab': ['Fumikomi Maegeri', 'Inazuma Kakato Wari (Short)', 'Shiden Kakato Otoshi'], 'coach': ['Quarrel Upper', 'Quarrel Kick', 'Terrible Smash'], 'tank': ['Hammer Hook', 'Body Press']}
 UOH = {'ace': 'Straight Hit', 'jab': 'Straight Hit', 'coach': 'Elbow Strike', 'tank': 'Knee Attack'}
 THR = {'ace': 'Seoi Nage', 'jab': 'Seoi Nage', 'coach': 'Spartan Bomb', 'tank': 'Body Slam'}
@@ -39,6 +39,7 @@ for ch, name in WHO.items():
                 if close: o['n']['cl' + b] = row(close)
                 if not far and close: o['n']['s' + b] = row(close)
             elif M.get(lab + b): o['n'][pre + b] = row(M[lab + b])
+            if pre == 'j' and M.get('Jump %s (Neutral)' % b): o['n']['nj' + b] = row(M['Jump %s (Neutral)' % b])
     o['n']['uoh'] = row(M[UOH[ch]]); o['n']['thr'] = row(M[THR[ch]])
     o['cmd'] = [row(M[k]) for k in CMD[ch]]
     o['spec'] = {slot: [row(M[k]) for k in names] for slot, names in SPEC[ch].items()}

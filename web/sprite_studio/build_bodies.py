@@ -53,8 +53,9 @@ def region(name):
 # bulk: how much thicker than the sculpt each part is made (arms, legs, torso width, torso depth, hands and feet)
 BULK = {'ace': (1.5, 1.38, 1.18, 1.2, 1.35), 'jab': (1.4, 1.3, 1.13, 1.15, 1.32), 'coach': (1.5, 1.36, 1.22, 1.25, 1.35), 'tank': (1.85, 1.65, 1.42, 1.5, 1.6)}
 # head: overall size, extra height, how much wider the top is than the jaw, colour of the back of the head, source picture and crop
-HEAD = {'ace': (2.15, 1.2, 1.5, '#1c120a', 'logo-full.png', (0, 75, 402, 455)), 'jab': (2.15, 1.0, 1.12, '#17130f', 'boss-miss.png', (62, 0, 193, 112)),
-        'tank': (2.0, 1.3, 1.0, '#f1f1ee', 'boss-hard.png', (70, 0, 390, 455)), 'coach': (2.1, 1.25, 1.45, '#6a4636', 'coach.png', (95, 0, 305, 255))}
+HEAD = {'ace': (1.12, 1.06, 1.2, '#1c120a', 'logo-full.png', (0, 75, 402, 455)), 'jab': (1.12, 1.0, 1.08, '#17130f', 'boss-miss.png', (62, 0, 193, 112)),
+        'tank': (1.1, 1.08, 1.0, '#dcae84', 'boss-hard.png', (70, 0, 390, 455)), 'coach': (1.12, 1.06, 1.2, '#6a4636', 'coach.png', (95, 0, 305, 255))}
+TINT = {'tank': (0xe3, 0xb9, 0x8f)}      # the Stumper's picture is a white line drawing: tint it to his skin tone
 ASSETS = sys.argv[3] if len(sys.argv) > 3 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'app', 'assets')
 def face_texture(ch):
     """the app character's face, with its colours spread into the transparent corners so the head has no holes"""
@@ -69,6 +70,7 @@ def face_texture(ch):
         for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             acc += np.roll(rgb * m[..., None], (dy, dx), (0, 1)); cnt += np.roll(m[..., None].astype(float), (dy, dx), (0, 1))
         grow = (~m) & (cnt[..., 0] > 0); rgb[grow] = (acc / np.maximum(cnt, 1))[grow]; al[grow] = 1
+    if ch in TINT: rgb = rgb * (np.array(TINT[ch]) / 255.0)
     from PIL import ImageEnhance
     face = ImageEnhance.Contrast(Image.fromarray(rgb.astype('uint8'))).enhance(1.3)          # fewer, bolder tones so the face survives being shrunk to a few pixels
     face.quantize(colors=10, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).convert('RGB').save(os.path.join(OUT, ch + '_face.png'))
