@@ -678,7 +678,7 @@ function load2D(def){const src=def.src;let S=SHEET2D[src];if(S)return S;S=SHEET2
 /* Which pose to show, and how to push it about: with six drawings, the movement between them is done by easing the picture
    itself: a lean back before a swing, a lunge and stretch as it lands, a recoil on impact, a squash on landing.
    Returns {k: pose name, ox, oy: offset in game pixels (ox = forward), sx, sy: stretch, rot: lean in radians (forward +)} */
-function pose2D(G,f){const o={k:'idle',ox:0,oy:0,sx:1,sy:1,rot:0},ez=t=>t*t*(3-2*t),br=Math.sin(G.f/13);
+function pose2D(G,f){const o={k:'idle',ox:0,oy:0,sx:1,sy:1,rot:0,br:0,sw:0,hw:0},ez=t=>t*t*(3-2*t),br=Math.sin(G.f/13);
   switch(f.st){
     case'attack':{const mv=f.mv,nm=f.mvName||'',t=f.f,thr=mv.lvl==='t'||mv.pose==='grab'&&!/palm/.test(nm),kick=/K$|kick|kf/i.test(nm);
       const pose=/palm/.test(nm)||mv.pose==='shoulder'?'palm':thr?'grab':nm==='Taunt'?'grab':kick?'walk':'punch',heavy=mv.dmg>=85||mv.spec||mv.sup,reach=heavy?7:3.5;
@@ -687,22 +687,23 @@ function pose2D(G,f){const o={k:'idle',ox:0,oy:0,sx:1,sy:1,rot:0},ez=t=>t*t*(3-2
         if(G.hitstop>0&&f.connected){o.ox-=1.5;o.sx=.97;o.sy=1.03}}          // impact: the whole body jars back while the game holds its breath
       else{const u=ez(Math.min(1,(t-mv.su-mv.ac)/Math.max(1,mv.re)));o.k=u<.6?pose:'idle';o.ox=reach*.75*(1-u);o.sx=1+.02*(1-u)}
       if(mv.cr){o.sy*=.86;o.sx*=1.05}break}
-    case'walk':o.k=Math.floor(f.walkT/(15*f.c.body.h))%2?'walk':'idle';o.oy=-Math.abs(Math.sin(f.walkT/(15*f.c.body.h)*Math.PI))*1.5;break;
+    case'walk':{const ph=f.walkT/(13*f.c.body.h),st=Math.floor(ph)%2,u=ph%1;o.k=st?'walk':'idle';      // stride, plant, stride: the body dips as each boot lands and leans into the step
+      o.oy=1.2-Math.abs(Math.sin(u*Math.PI))*2.4;o.rot=(st?.035:-.02)*Math.sin(u*Math.PI)*(f.wd<0?-1:1);o.sy=1-.03*Math.pow(1-Math.abs(Math.sin(u*Math.PI)),2);o.sx=2-o.sy;o.sw=1.2;o.hw=1;o.br=.5;break}
     case'dashF':o.k='walk';o.rot=.1;o.sx=1.05;o.sy=.96;break;
     case'dashB':o.k='walk';o.rot=-.08;break;
-    case'crouch':{const u=Math.min(1,f.f/5);o.sy=1-.2*u;o.sx=1+.08*u;break}
+    case'crouch':{const u=Math.min(1,f.f/5);o.sy=1-.2*u;o.sx=1+.08*u;o.br=1;o.hw=.5;break}
     case'prejump':o.sy=.86;o.sx=1.1;break;
     case'air':o.k='walk';o.sy=1+Math.min(.07,Math.abs(f.vy)*.012);o.sx=2-o.sy;o.rot=f.vx*f.face*.02;break;
     case'land':{const u=Math.min(1,f.f/6);o.sy=.86+.14*u;o.sx=1.1-.1*u;break}
     case'block':{const u=Math.max(0,1-f.f/6);o.k='hit';o.ox=-2*u;o.rot=.1;o.sy=f.crB?.84:1;break}
     case'hit':{const u=Math.max(0,1-f.f/8);o.k='hit';o.ox=-3*u;o.rot=-.07*u;o.sx=1-.04*u;o.sy=(f.crB?.84:1)*(1+.04*u);break}
-    case'dizzy':o.k='hit';o.rot=.06*Math.sin(G.f/9);break;
+    case'dizzy':o.k='hit';o.rot=.06*Math.sin(G.f/9);o.sw=2;o.hw=1;break;
     case'airhit':o.k='hit';o.rot=-.5-Math.min(.6,f.f*.03);o.oy=-10;break;
     case'thrown':o.k='hit';o.rot=-.9;o.oy=-12;break;
     case'down':case'ko':o.k='hit';if(f.air){o.rot=-1.1;o.oy=-12}else{o.rot=-1.42;o.oy=-17;const u=Math.max(0,1-f.f/7);o.oy-=4*u*Math.abs(Math.sin(f.f*.9))}break;
     case'wake':{const u=ez(Math.min(1,f.f/14));o.k=u>.7?'idle':'hit';o.rot=-1.42*(1-u);o.oy=-17*(1-u);break}
     case'parry':o.k='palm';o.ox=1.5;break;
-    default:o.sy=1+.012*br;o.sx=1-.008*br}
+    default:o.br=2.2;o.sw=1;o.hw=.8;o.oy=.6*Math.max(0,br);o.sx=1+.012*br}
   if(o.k==='idle'&&f.st!=='attack'&&((G.phase==='ko'&&G.koBy===f.id&&G.pf>40)))o.k='grab';
   return o}
 function sheetURL(src){return /^(data:|blob:|https?:|\/)/.test(src)?src:HERE+ASSETS.base.replace(/^\.\//,'')+src+VQ}
@@ -823,7 +824,13 @@ function mount(host,cfg){
   function draw2D(f,S,flash){const o=pose2D(G,f),fr=S.frames[o.k]||S.frames.idle,sc=S.scale,jit=G.hitstop>0&&(f.st==='hit'||f.st==='airhit')?(G.f%2?1:-1):0;
     const ex=f.st==='attack'&&f.ex,parry=f.st==='parry'||f.pSucc>0,sup=f.st==='attack'&&f.mv.sup,blk=f.st==='block'&&f.f<5;
     const tinted=col=>{if(tintCv.width<fr.w||tintCv.height<fr.h){tintCv.width=Math.max(tintCv.width,fr.w);tintCv.height=Math.max(tintCv.height,fr.h)}tx.globalCompositeOperation='source-over';tx.clearRect(0,0,fr.w,fr.h);tx.drawImage(fr.cv,0,0);tx.globalCompositeOperation='source-in';tx.fillStyle=col;tx.fillRect(0,0,fr.w,fr.h);tx.globalCompositeOperation='source-over'};
-    const put=(im,dx,dy)=>x.drawImage(im,0,0,fr.w,fr.h,-fr.ax+dx/sc,-fr.ay+dy/sc,fr.w,fr.h);
+    /* the drawing is laid down in thin horizontal strips, and each strip can be nudged: the feet stay nailed to the floor while the
+       chest rises and falls (br), the upper body sways (sw) and the top of the mane ripples (hw). That is what makes one drawing breathe. */
+    const T=G.f,live=o.br||o.sw||o.hw,SH=6,NS=Math.ceil(fr.h/SH);
+    const put=(im,dx,dy)=>{if(!live){x.drawImage(im,0,0,fr.w,fr.h,-fr.ax+dx/sc,-fr.ay+dy/sc,fr.w,fr.h);return}
+      for(let i=0;i<NS;i++){const y0=i*SH,sh=Math.min(SH,fr.h-y0),v=1-(y0+sh/2)/fr.h,up=v<.3?0:(v-.3)/.7,e=up*up*(3-2*up),top=Math.max(0,(v-.74)/.26);
+        const wx=o.sw*Math.sin(T/27)*e+o.hw*Math.sin(T/8-v*9)*top*top,wy=-o.br*(.5+.5*Math.sin(T/16))*e;
+        x.drawImage(im,0,y0,fr.w,sh,-fr.ax+(dx+wx)/sc,-fr.ay+y0+(dy+wy)/sc,fr.w,sh+(i<NS-1?1.6:0))}};
     x.save();x.translate(Math.round(f.x-G.cam)+jit+f.face*o.ox,GY-f.y+o.oy);x.scale(f.face*sc*o.sx,sc*o.sy);if(o.rot)x.rotate(o.rot);x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';
     if(ex||sup||parry){tinted(parry?'#74c0fc':sup?'#ffe066':'#ffd43b');const r=sup&&G.f%4<2?2:1.2;x.globalAlpha=parry?.8:.95;for(let a=0;a<8;a++)put(tintCv,Math.cos(a*.785)*r,Math.sin(a*.785)*r);x.globalAlpha=1}
     put(fr.cv,0,0);
