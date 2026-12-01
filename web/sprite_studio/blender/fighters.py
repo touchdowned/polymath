@@ -38,16 +38,16 @@ def cell_size(ch):
 STANCE = {
     'ace':   [16, 6, 54, 92, 12, 122, 46, -58, -18, -46, 0, 0, 0],
     'jab':   [10, 4, 44, 104, 4, 128, 40, -50, -22, -40, 0, 0, 0],
-    'coach': [12, 6, 66, 58, -6, 118, 44, -54, -24, -40, 0, 0, 0],
-    'tank':  [30, 16, 44, 62, 20, 78, 44, -58, -22, -48, 0, 0, 0],
-    'eum':   [18, 8, 72, 34, 6, 126, 50, -62, -22, -44, 0, 0, 0],
+    'coach': [-3, -9, 86, 8, 8, 14, 18, -16, -14, -6, 0, 0, 0],        # tall and side-on: lead palm out, rear arm loose, chin up
+    'tank':  [36, 18, 66, 26, -16, 100, 56, -68, -36, -44, 0, 0, 0],   # wrestler's crouch: one hand reaching to grab, the other cocked at the hip
+    'eum':   [22, 6, 80, 12, -10, 130, 60, -72, -46, -8, 0, 0, 0],     # long lunge: spear hand out, rear fist at the ribs, back leg straight
 }
 YAW = math.radians(40)                   # how far the fighter turns from profile toward the camera
 KEY = Vector((-0.85, -0.35, 0.85)).normalized()   # warm key light: upper left, in front
 RIM = Vector((0.85, 0.9, 0.45)).normalized()     # rim light: behind, right
 
 # material ids (red channel); colour.py maps them to each colourway
-REG = dict(skin=1, top=2, pants=3, accent=4, dark=5, hair=6, eye=7, metal=8, glow=9, top2=10, sole=11, white=12)
+REG = dict(skin=1, top=2, pants=3, accent=4, dark=5, hair=6, eye=7, metal=8, glow=9, top2=10, sole=11, white=12, iris=13)
 
 # ------------------------------------------------------------------ designs
 # shoulder: shoulder-joint width in heads; mass: muscle size; waist, hip: girth; neck; legs: leg length in heads
@@ -57,12 +57,12 @@ DESIGN = {
     'jab':   dict(shoulder=2.05, mass=0.95, chest=0.98, waist=0.85, hip=0.95, neck=0.95, arm=0.95, thigh=0.98, legs=4.15, heads=7.5,
                   hair='swept', outfit=['tank', 'shorts', 'tapehands', 'tapeshins', 'sash']),
     'coach': dict(shoulder=2.45, mass=1.22, chest=1.18, waist=0.95, hip=1.0, neck=1.15, arm=1.15, thigh=1.12, legs=4.2, heads=7.8,
-                  hair='crop', outfit=['undershirt', 'coat', 'pants', 'gauntlets', 'boots', 'collar']),
+                  hair='crop', hands=('open', 'open'), outfit=['coat', 'pants', 'gauntlets', 'boots', 'collar', 'sash']),
     # Eumenes: a general-scholar. Sleeveless tunic, leather strip skirt, chest harness, one bronze shoulder guard, greaves.
     'eum':   dict(shoulder=2.35, mass=1.18, chest=1.12, waist=0.93, hip=1.0, neck=1.1, arm=1.12, thigh=1.1, legs=4.1, heads=7.8,
-                  hair='short', outfit=['tunic', 'pteruges', 'harness', 'pauldron', 'knucklewraps', 'greaves', 'sandals', 'cloak']),
+                  hair='short', hands=('spear', 'fist'), outfit=['tunic', 'pteruges', 'harness', 'pauldron', 'knucklewraps', 'greaves', 'sandals', 'cloak']),
     'tank':  dict(shoulder=2.95, mass=1.45, chest=1.45, waist=1.35, hip=1.3, neck=1.6, arm=1.45, thigh=1.45, legs=3.95, heads=8.0,
-                  hair='crest', head=1.35, traps=1.0, outfit=['singlet', 'cuffs', 'boots2', 'liftbelt', 'chain']),
+                  hair='mane', head=1.3, traps=1.0, hands=('open', 'fist'), outfit=['singlet', 'cuffs', 'boots2', 'liftbelt', 'chain']),
 }
 HAIRCOL = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22', 'eum': '#3a2a1c'}
 if 'eum' not in CELLS['chars']:   # until the game has his move data, Eumenes borrows Boss's frames at his own size
@@ -208,33 +208,42 @@ def build_body_mesh(B, rig):
     uh = u * hs
     UH = lambda *a: [x * uh for x in a]
     chin = z['chin']
-    blob(V(0, 0.0, (z['neck'] + chin) / 2), U(0.27 * D['neck'], 0.27 * D['neck'], 0.34))
+    nk = 1.3 if K > 1 else 1.0     # a fighter's neck: nearly as wide as the jaw
+    blob(V(0, -0.02 * u, (z['neck'] + chin) / 2 + 0.05 * u), U(0.27 * D['neck'] * nk, 0.28 * D['neck'] * nk, 0.42))
     for sx in (1, -1):
         blob(V(sx * 0.36 * u * D['neck'], -0.1 * u, z['shoulder'] + (0.1 + 0.28 * tr) * u), U(0.3 + 0.3 * tr, 0.26 + 0.14 * tr, 0.2 + 0.34 * tr))
         if tr > 0.6:
             blob(V(sx * 0.2 * u * D['neck'], -0.12 * u, chin + 0.1 * uh), U(0.3 * tr, 0.3 * tr, 0.4 * tr))
-    hz = chin + 0.45 * uh
-    blob(V(0, -0.04 * uh, hz + 0.08 * uh), UH(0.38, 0.45, 0.43))                                           # cranium
-    blob(V(0, 0.1 * uh, chin + 0.2 * uh), UH(0.3, 0.31, 0.24))                                             # jaw
-    blob(V(0, 0.3 * uh, chin + 0.07 * uh), UH(0.13, 0.1, 0.1), stiff=3)                                    # chin
-    blob(V(0, 0.4 * uh, hz - 0.01 * uh), UH(0.045, 0.07, 0.13), stiff=3)                                   # nose bridge
-    blob(V(0, 0.45 * uh, hz - 0.12 * uh), UH(0.06, 0.07, 0.05), stiff=3)                                   # nose tip
-    blob(V(0, 0.34 * uh, hz + 0.13 * uh), UH(0.31, 0.1, 0.07), stiff=3)                                    # brow ridge
-    blob(V(0, 0.37 * uh, chin + 0.2 * uh), UH(0.11, 0.06, 0.035), stiff=3)                                 # upper lip
-    blob(V(0, 0.36 * uh, chin + 0.13 * uh), UH(0.09, 0.06, 0.035), stiff=3)                                # lower lip
-    for sx in (1, -1):
-        blob(V(sx * 0.37 * uh, -0.04 * uh, hz - 0.02 * uh), UH(0.05, 0.09, 0.13), stiff=3)                 # ears
-        blob(V(sx * 0.22 * uh, 0.25 * uh, hz - 0.1 * uh), UH(0.12, 0.1, 0.08), stiff=3)                    # cheekbones
-        blob(V(sx * 0.24 * uh, 0.08 * uh, chin + 0.12 * uh), UH(0.1, 0.14, 0.12), stiff=3)                 # jaw corners
-        blob(V(sx * 0.055 * uh, 0.42 * uh, hz - 0.14 * uh), UH(0.035, 0.04, 0.035), stiff=3)               # nostril wings
-        if K > 1:   # deep-set eyes: sockets carved under the brow, and the hollow of the cheek
-            e = blob(V(sx * 0.16 * uh, 0.43 * uh, hz + 0.01 * uh), UH(0.1, 0.07, 0.055), stiff=1.5)
+    if K == 1:
+        hz = chin + 0.45 * uh
+        blob(V(0, -0.04 * uh, hz + 0.08 * uh), UH(0.38, 0.45, 0.43))                                           # cranium
+        blob(V(0, 0.1 * uh, chin + 0.2 * uh), UH(0.3, 0.31, 0.24))                                             # jaw
+        blob(V(0, 0.3 * uh, chin + 0.07 * uh), UH(0.13, 0.1, 0.1), stiff=3)                                    # chin
+        blob(V(0, 0.4 * uh, hz - 0.01 * uh), UH(0.045, 0.07, 0.13), stiff=3)                                   # nose bridge
+        blob(V(0, 0.45 * uh, hz - 0.12 * uh), UH(0.06, 0.07, 0.05), stiff=3)                                   # nose tip
+        blob(V(0, 0.34 * uh, hz + 0.13 * uh), UH(0.31, 0.1, 0.07), stiff=3)                                    # brow ridge
+        blob(V(0, 0.37 * uh, chin + 0.2 * uh), UH(0.11, 0.06, 0.035), stiff=3)                                 # upper lip
+        blob(V(0, 0.36 * uh, chin + 0.13 * uh), UH(0.09, 0.06, 0.035), stiff=3)                                # lower lip
+        for sx in (1, -1):
+            blob(V(sx * 0.37 * uh, -0.04 * uh, hz - 0.02 * uh), UH(0.05, 0.09, 0.13), stiff=3)                 # ears
+            blob(V(sx * 0.22 * uh, 0.25 * uh, hz - 0.1 * uh), UH(0.12, 0.1, 0.08), stiff=3)                    # cheekbones
+            blob(V(sx * 0.24 * uh, 0.08 * uh, chin + 0.12 * uh), UH(0.1, 0.14, 0.12), stiff=3)                 # jaw corners
+            blob(V(sx * 0.055 * uh, 0.42 * uh, hz - 0.14 * uh), UH(0.035, 0.04, 0.035), stiff=3)               # nostril wings
+            if K > 1:   # deep-set eyes: sockets carved under the brow, and the hollow of the cheek
+                e = blob(V(sx * 0.16 * uh, 0.43 * uh, hz + 0.01 * uh), UH(0.1, 0.07, 0.055), stiff=1.5)
+                e.use_negative = True
+                e = blob(V(sx * 0.25 * uh, 0.3 * uh, chin + 0.22 * uh), UH(0.04, 0.06, 0.1), stiff=1.2)
+                e.use_negative = True
+        if K > 1:
+            e = blob(V(0, 0.44 * uh, chin + 0.165 * uh), UH(0.1, 0.05, 0.012), stiff=1.5)                      # the line of the mouth
             e.use_negative = True
-            e = blob(V(sx * 0.25 * uh, 0.3 * uh, chin + 0.22 * uh), UH(0.04, 0.06, 0.1), stiff=1.2)
-            e.use_negative = True
-    if K > 1:
-        e = blob(V(0, 0.44 * uh, chin + 0.165 * uh), UH(0.1, 0.05, 0.012), stiff=1.5)                      # the line of the mouth
-        e.use_negative = True
+    else:
+        # the head is sculpted separately (head_mesh); here just the base of the skull and the two neck muscles
+        # that run from behind each ear down to the collar bones
+        blob(V(0, -0.08 * uh, chin + 0.3 * uh), UH(0.27, 0.28, 0.27))
+        for sx in (1, -1):
+            a0, a1 = V(sx * 0.27 * uh, -0.08 * uh, chin + 0.28 * uh), V(sx * 0.1 * u, 0.2 * u, z['neck'] - 0.05 * u)
+            blob((a0 + a1) / 2, [0.085 * u * D['neck'], 0.085 * u * D['neck'], (a1 - a0).length / 2], a1 - a0, stiff=2.5)
     # arms
     a = D['arm'] * m
     for sd in ('R', 'L'):
@@ -442,17 +451,31 @@ def hands_and_feet(B, rig):
         pn.normalize()
         E = lambda nm, c, h, ax, reg=REG['skin']: ellipsoid(nm + '.' + sd, c, [x * u * g for x in h], reg, rig, 'hand.' + sd, axis=ax)
         kn = wr + d * 0.5 * u * g
+        mode = D.get('hands', ('fist', 'fist'))[0 if sd == 'R' else 1]
         E('palm', wr + d * 0.27 * u * g + pn * 0.02 * u * g, (0.2, 0.1, 0.24), _frame(s, pn, d), REG['accent'] if wrapped else REG['skin'])
-        for i in range(4):
+        if mode != 'fist':     # straight fingers: three joints each, splayed for a grab or held together as a blade
+            sp = 0.22 if mode == 'open' else 0.03
+            for i in range(4):
+                ln = (0.92, 1.0, 0.94, 0.78)[i]
+                fd = (d + s * (i - 1.5) * sp + pn * (0.12 if mode == 'open' else 0.0)).normalized()
+                b0 = kn + s * (i - 1.5) * 0.1 * u * g
+                E('knuckle%d' % i, b0, (0.055, 0.055, 0.055), None)
+                for q, (a0, hl, r) in enumerate(((0.1, 0.11, 0.05), (0.29, 0.09, 0.046), (0.44, 0.07, 0.04))):
+                    E('fing%d%d' % (i, q), b0 + fd * a0 * u * g * ln, (r, r, hl * ln), fd + pn * 0.08 * q * (1 if mode == 'open' else 0))
+            td = (s * 0.9 + d * 0.5).normalized() if mode == 'open' else (d + s * 0.25).normalized()
+            E('thumbA', wr + d * 0.22 * u * g + s * 0.2 * u * g, (0.062, 0.062, 0.12), td)
+            E('thumbB', wr + d * 0.22 * u * g + s * 0.2 * u * g + td * 0.2 * u * g, (0.05, 0.05, 0.1), td)
+        for i in (range(4) if mode == 'fist' else ()):
             off = s * (i - 1.5) * 0.098 * u * g
             ln = (1.0, 1.06, 1.0, 0.88)[i]
             E('knuckle%d' % i, kn + off - pn * 0.02 * u * g, (0.055, 0.055, 0.055), None)
             E('fingA%d' % i, kn + off + pn * 0.085 * u * g * ln + d * 0.02 * u * g, (0.05, 0.05, 0.11 * ln), pn)
             E('fingB%d' % i, kn + off + pn * 0.17 * u * g * ln - d * 0.07 * u * g, (0.047, 0.047, 0.095), d)
             E('fingC%d' % i, kn + off + pn * 0.12 * u * g * ln - d * 0.13 * u * g, (0.042, 0.042, 0.06), pn)
-        E('thumbA', wr + d * 0.22 * u * g + s * 0.19 * u * g + pn * 0.08 * u * g, (0.065, 0.065, 0.13), d + pn * 0.6 + s * 0.3)
-        E('thumbB', kn + s * 0.06 * u * g + pn * 0.2 * u * g - d * 0.04 * u * g, (0.055, 0.055, 0.12), -s + d * 0.15)
-        if 'knucklewraps' in O:    # a brass band across the knuckles
+        if mode == 'fist':
+            E('thumbA', wr + d * 0.22 * u * g + s * 0.19 * u * g + pn * 0.08 * u * g, (0.065, 0.065, 0.13), d + pn * 0.6 + s * 0.3)
+            E('thumbB', kn + s * 0.06 * u * g + pn * 0.2 * u * g - d * 0.04 * u * g, (0.055, 0.055, 0.12), -s + d * 0.15)
+        if 'knucklewraps' in O and mode == 'fist':    # a brass band across the knuckles
             ellipsoid('kband.' + sd, kn - pn * 0.03 * u * g + d * 0.02 * u * g, (0.045 * u * g, 0.045 * u * g, 0.21 * u * g), REG['metal'], rig, 'hand.' + sd, axis=s)
         # feet
         fb, tb = EB['foot.' + sd], EB['toe.' + sd]
@@ -492,7 +515,8 @@ def cloak(B, rig):
             fz = iz / nz
             x = (-1.25 + 1.35 * fx) * u * B.d['shoulder'] / 2.3
             zz = z['shoulder'] + 0.32 * u - fz * (z['shoulder'] - z['knee'] + 0.2 * u + ragged)
-            y = -0.42 * u * B.d['chest'] - 0.32 * u * math.sin(fz * 2.2) - 0.07 * u * math.sin(fx * 9 + fz * 3) * (0.3 + fz)
+            y = -0.42 * u * B.d['chest'] - 1.5 * u * fz ** 1.4 - 0.1 * u * math.sin(fx * 9 + fz * 5) * (0.3 + fz)   # streaming out behind
+            zz += 0.9 * u * fz ** 2
             if fz < 0.12:
                 y += 0.5 * u * (0.12 - fz) / 0.12            # folds forward over the shoulder
             col.append(bm.verts.new((x, y, zz)))
@@ -544,7 +568,7 @@ def dress(B, body, rig):
     if 'coat' in O:      # long open coat: sleeves to the forearm, skirt to the knee, open down the front
         def coat(i, co, b):
             nm = b.split('.')[0]
-            if co.y > 0.25 * u and abs(co.x) < 0.38 * u and co.z < z['neck'] - 0.1 * u:
+            if co.y > 0.1 * u and abs(co.x) < (0.62 if K > 1 else 0.38) * u and co.z < z['neck'] + 0.1 * u:   # worn open over a bare chest
                 return False
             if nm in torso:
                 return co.z > z['hip'] - 0.4 * u
@@ -708,6 +732,165 @@ def stripe(ob, B, region):
         p.material_index = 1 if band % 2 == 0 else 0
 
 
+# per-fighter head shape: taper (how much the face narrows to the chin), jaw (square jaw corners), cheek (cheekbones),
+# long (face length), slant (brow anger), lid (how far the upper lid closes: narrowed eyes), iris colour id
+HEADS = {
+    'tank':  dict(taper=0.24, jaw=0.05, cheek=0.012, long=1.0, slant=0.5, lid=0.45, nose=1.15),
+    'eum':   dict(taper=0.4, jaw=0.022, cheek=0.03, long=1.02, slant=0.32, lid=0.5, nose=1.0),
+    'coach': dict(taper=0.46, jaw=0.012, cheek=0.034, long=1.08, slant=0.12, lid=0.3, nose=1.1),
+    'ace':   dict(taper=0.36, jaw=0.03, cheek=0.022, long=1.0, slant=0.4, lid=0.4, nose=1.0),
+    'jab':   dict(taper=0.42, jaw=0.016, cheek=0.026, long=1.0, slant=0.25, lid=0.3, nose=0.95),
+}
+
+
+def head_shape(P, hp):
+    """Sculpt a head from a sphere. P: (n,3) points on the unit sphere. Returns head-local coordinates in head heights
+    (x side, y front, z up, origin at the centre of the head). Every feature is a smooth push or pull on the surface."""
+    x, y, z = P[:, 0] * 0.37, P[:, 1] * 0.46, P[:, 2] * 0.5 * hp['long']
+    zn = np.clip(-P[:, 2], 0, 1)
+    x = x * (1 - hp['taper'] * zn ** 1.6)                       # the face narrows toward the chin
+    y = np.where(y < 0, y * (1 - 0.34 * zn), y * 0.9 * (1 - 0.1 * zn ** 2))   # the skull tucks in above the neck; the face is a flatter plane
+    front = np.clip((y - 0.12) / 0.12, 0, 1)
+    front = front * front * (3 - 2 * front)
+    g = lambda cx, cz, sx, sz: np.exp(-((x - cx) / sx) ** 2 - ((z - cz) / sz) ** 2)
+    d = np.zeros_like(y)
+    d += 0.02 * np.exp(-((z - 0.125) / 0.035) ** 2) * np.clip(1 - (np.abs(x) / 0.3) ** 4, 0, 1)          # brow ridge
+    for sx in (1, -1):
+        d -= 0.042 * g(sx * 0.15, 0.045, 0.085, 0.05)                                                   # eye sockets
+        d += hp['cheek'] * g(sx * 0.23, -0.06, 0.07, 0.05)                                              # cheekbones
+        d -= 0.016 * g(sx * 0.2, -0.2, 0.06, 0.08)                                                      # hollow under them
+        d += 0.03 * hp['nose'] * g(sx * 0.055, -0.135, 0.03, 0.025)                                     # nostril wings
+    t = np.clip((0.07 - z) / 0.2, 0, 1)
+    ends = np.where(z < -0.13, np.exp(-((z + 0.13) / 0.022) ** 2), np.where(z > 0.07, np.exp(-((z - 0.07) / 0.05) ** 2), 1.0))
+    d += hp['nose'] * (0.018 + 0.105 * t) * np.exp(-(x / (0.032 + 0.03 * t)) ** 2) * ends               # nose: narrow bridge to a fuller tip
+    d += 0.028 * g(0, -0.245, 0.095, 0.022)                                                             # upper lip
+    d += 0.03 * g(0, -0.31, 0.08, 0.026)                                                                # lower lip
+    d -= 0.02 * g(0, -0.277, 0.11, 0.011)                                                               # the line between them
+    d -= 0.012 * g(0, -0.35, 0.09, 0.02)                                                                # dip above the chin
+    d += 0.045 * g(0, -0.44, 0.1, 0.06)                                                                 # chin
+    y = y + d * front
+    side = np.clip(1 - np.abs(y) / 0.25, 0, 1)
+    x = x + np.sign(x) * hp['jaw'] * np.exp(-((z + 0.3) / 0.09) ** 2) * side * (np.abs(x) > 0.12)       # square corners of the jaw
+    return np.stack([x, y - 0.03, z], 1)
+
+
+def head_mesh(B, rig, ch):
+    """The sculpted head, eyes with whites, irises and lids, eyebrows, ears and hair."""
+    z, D = B.z, B.d
+    hp = HEADS.get(ch, HEADS['ace'])
+    u = B.u * D.get('head', 1.0)
+    chin = z['chin']
+    cz = chin + 0.5 * u * hp['long']
+    W = lambda p: Vector((p[0] * u, p[1] * u, cz + p[2] * u))            # head-local -> model space
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=128, ring_count=96, location=(0, 0, 0))
+    ob = bpy.context.view_layer.objects.active
+    ob.name = ch + '_head'
+    n = len(ob.data.vertices)
+    P = np.empty(n * 3, np.float32)
+    ob.data.vertices.foreach_get('co', P)
+    P = P.reshape(n, 3)
+    H = head_shape(P, hp)
+    Wd = np.stack([H[:, 0] * u, H[:, 1] * u, cz + H[:, 2] * u], 1).astype(np.float32)
+    ob.data.vertices.foreach_set('co', Wd.ravel())
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    ob.data.update()
+    mat(ob, REG['skin'])
+    bind_to_bone(ob, rig, 'head')
+
+    def surf(xh, zh):                                                   # how far forward the face is at (x, z)
+        m = (np.abs(H[:, 0] - xh) < 0.03) & (np.abs(H[:, 2] - zh) < 0.025) & (H[:, 1] > 0)
+        return float(H[m, 1].max()) if m.any() else 0.4
+
+    E = lambda nm, p, h, reg, ax=None: ellipsoid(nm, W(p), [k * u for k in h], reg, rig, 'head', axis=ax)
+    for sx in (1, -1):
+        ey = surf(sx * 0.15, 0.045)
+        E('white.%d' % sx, (sx * 0.15, ey - 0.012, 0.045), (0.062, 0.03, 0.03), REG['white'])
+        E('iris.%d' % sx, (sx * 0.142, ey + 0.004, 0.043), (0.027, 0.02, 0.029), REG['iris'])
+        E('pupil.%d' % sx, (sx * 0.14, ey + 0.016, 0.043), (0.012, 0.012, 0.014), REG['eye'])
+        # upper lid: a dark lash line that comes down over the eye; lower = narrower, harder stare
+        E('lid.%d' % sx, (sx * 0.152, ey + 0.004, 0.045 + 0.034 - 0.02 * hp['lid']), (0.072, 0.03, 0.014), REG['eye'], (-sx * 0.25 * hp['slant'], 0, 1))
+        E('lidlow.%d' % sx, (sx * 0.152, ey - 0.002, 0.016), (0.055, 0.025, 0.006), REG['eye'])
+        by = surf(sx * 0.16, 0.125)
+        E('brow.%d' % sx, (sx * 0.16, by + 0.004, 0.118 - 0.012 * hp['slant']), (0.105, 0.028, 0.02), REG['hair'], (-sx * hp['slant'], 0.1, 1))
+        E('ear.%d' % sx, (sx * 0.365, -0.05, 0.0), (0.03, 0.075, 0.1), REG['skin'], (sx * 0.25, -0.2, 1))
+        E('earin.%d' % sx, (sx * 0.385, -0.04, 0.0), (0.012, 0.04, 0.06), REG['eye'], (sx * 0.25, -0.2, 1))
+    my = surf(0, -0.277)
+    E('mouthline', (0, my + 0.008, -0.277), (0.085, 0.016, 0.007), REG['eye'])
+    return dict(u=u, cz=cz, W=W, E=E, surf=surf, hp=hp, H=H)
+
+
+def hair2(B, rig, ch, hd):
+    """Hair as separate sharp locks over a scalp layer."""
+    u, W, hp = hd['u'], hd['W'], hd['hp']
+    style = B.d['hair']
+    # scalp: the head's own surface above the hairline, lifted slightly
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=48, location=(0, 0, 0))
+    ob = bpy.context.view_layer.objects.active
+    ob.name = ch + '_scalp'
+    n = len(ob.data.vertices)
+    P = np.empty(n * 3, np.float32)
+    ob.data.vertices.foreach_get('co', P)
+    P = P.reshape(n, 3)
+    Hh = head_shape(P, hp) * 1.035
+    hairline = 0.2 if style != 'crest2' else 0.2
+    keep = (Hh[:, 2] > hairline + 0.5 * np.clip(Hh[:, 1], 0, 1) - 0.17) | ((Hh[:, 1] < -0.02) & (Hh[:, 2] > -0.14))
+    Wd = np.stack([Hh[:, 0] * u, Hh[:, 1] * u, hd['cz'] + Hh[:, 2] * u], 1).astype(np.float32)
+    ob.data.vertices.foreach_set('co', Wd.ravel())
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.verts.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not keep[v.index]], context='VERTS')
+    bm.to_mesh(ob.data)
+    bm.free()
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    mat(ob, REG['hair'])
+    bind_to_bone(ob, rig, 'head')
+    rnd = np.random.RandomState(abs(hash(ch)) % 1000)
+
+    def lock(k, base, tip, r, reg=REG['hair']):
+        cone('lock%d' % k, W(base), W(tip), r * u, reg, rig, 'head')
+
+    k = 0
+    if style in ('crest', 'mane'):       # Stumper: a heavy mane dragged straight back in thick jagged locks to the shoulder blades
+        for row in range(5):
+            for i in range(9):
+                a = (i / 8 - 0.5) * 2.5
+                bx, bz = math.sin(a) * (0.3 - 0.02 * row), 0.42 - 0.1 * row - 0.1 * abs(a)
+                by = 0.18 - 0.16 * row - 0.2 * abs(a)
+                ln = 0.55 + 0.22 * row + 0.2 * rnd.rand()
+                lock(k, (bx, by, bz), (bx * 1.35 + 0.08 * rnd.randn(), by - 0.5 - 0.12 * row, bz + 0.12 - ln * (0.25 + 0.2 * row) + 0.1 * rnd.rand()), 0.11 + 0.02 * rnd.rand())
+                k += 1
+    elif style == 'short':               # Eumenes: short, tousled, pushed back off the brow
+        for row in range(4):
+            for i in range(9):
+                a = (i / 8 - 0.5) * 2.4
+                bx, bz, by = math.sin(a) * 0.31, 0.44 - 0.07 * row - 0.1 * abs(a), 0.24 - 0.17 * row - 0.16 * abs(a)
+                lock(k, (bx, by, bz), (bx * 1.12 + 0.05 * rnd.randn(), by - 0.34 + 0.06 * rnd.randn(), bz + 0.02 + 0.05 * rnd.rand() - 0.06 * row), 0.1)
+                k += 1
+        lock(k, (0.1, 0.33, 0.36), (0.2, 0.44, 0.24), 0.06)   # one lock falls over the brow
+    else:                                # Tutor and the rest: long strands combed straight back, one streak of white
+        for row in range(3):
+            for i in range(11):
+                a = (i / 10 - 0.5) * 2.6
+                bx, bz, by = math.sin(a) * 0.32, 0.43 - 0.08 * row - 0.1 * abs(a), 0.26 - 0.2 * row - 0.18 * abs(a)
+                lock(k, (bx, by, bz), (bx * 1.1, by - 0.6 - 0.1 * (i % 3), bz - 0.05 - 0.14 * row), 0.085, REG['white'] if (ch == 'coach' and i in (6, 7) and row < 2) else REG['hair'])
+                k += 1
+    E = hd['E']
+    if ch == 'tank':                     # forked braided beard with iron rings, and a heavy moustache
+        E('beardbase', (0, 0.3, -0.42), (0.2, 0.12, 0.12), REG['hair'])
+        for sx in (1, -1):
+            for q in range(4):
+                E('braid%d.%d' % (q, sx), (sx * (0.1 + 0.015 * q), 0.34, -0.52 - 0.13 * q), (0.075 - 0.01 * q,) * 3, REG['hair'])
+            E('braidring.%d' % sx, (sx * 0.15, 0.34, -1.03), (0.045,) * 3, REG['metal'])
+            E('tache.%d' % sx, (sx * 0.07, hd['surf'](sx * 0.07, -0.21) + 0.01, -0.215), (0.075, 0.03, 0.028), REG['hair'], (sx * 0.5, 0, 1))
+    if ch == 'coach':
+        E('goatee', (0, hd['surf'](0, -0.42) + 0.0, -0.45), (0.06, 0.035, 0.09), REG['hair'])
+    if ch == 'eum':                      # an old cut down the cheek
+        E('scar', (0.2, hd['surf'](0.2, -0.1) + 0.004, -0.1), (0.012, 0.012, 0.12), REG['eye'], (0.4, 0, 1))
+
+
 def face_and_hair(B, rig, ch):
     z, D = B.z, B.d
     u = B.u * D.get('head', 1.0)      # everything on the head is measured in head-sized units from the chin
@@ -840,12 +1023,12 @@ def material(region):
     nt.links.new(rim.outputs[0], mix.inputs['Factor'])
     nt.links.new(tone.outputs[0], mix.inputs[2])
     mix.inputs[3].default_value = 3.0
-    if region in (REG['glow'], REG['eye'], REG['white']):
+    if region in (REG['glow'], REG['eye'], REG['white'], REG['iris']):
         mix.inputs[2].default_value = 2.0
         for l in list(nt.links):
             if l.to_node == mix and l.to_socket == mix.inputs[2]:
                 nt.links.remove(l)
-        if region in (REG['eye'], REG['white']):
+        if region in (REG['eye'], REG['white'], REG['iris']):
             mix.inputs[3].default_value = 2.0
     g = N('ShaderNodeMath'); g.operation = 'MULTIPLY_ADD'; g.inputs[1].default_value = 0.2; g.inputs[2].default_value = 0.2
     nt.links.new(mix.outputs[0], g.inputs[0])
@@ -965,8 +1148,8 @@ class Poser:
         Dw['pelvis'] = Zq(-tw * 0.3) @ Xq(L * 0.1)
         Dw['spine1'] = Zq(-tw * 0.65) @ Xq(L * 0.45)
         Dw['chest'] = Zq(-tw) @ Xq(L * 0.9)
-        Dw['neck'] = Zq(-tw * 0.5) @ Xq(L * 0.9 - R(head) * 0.4)
-        Dw['head'] = Zq(R(-22)) @ Xq(L * 0.4 - R(head) * 0.8)    # the head turns a little toward the viewer, stays on target
+        Dw['neck'] = Zq(-tw * 0.5) @ Xq(L * (0.55 if K > 1 else 0.9) - R(head) * 0.4)
+        Dw['head'] = Zq(R(-22)) @ Xq(L * (0.12 if K > 1 else 0.4) - R(head) * 0.8)    # the head turns a little toward the viewer, stays on target
         vec = lambda a, lat: Vector((lat, math.sin(R(a)), -math.cos(R(a)))).normalized()
 
         def limb(up, lo, a0, a1, sx, lat0, lat1):
@@ -1031,7 +1214,9 @@ def build(ch):
     dress(B, body, rig)
     if K > 1:
         hands_and_feet(B, rig)
-    face_and_hair(B, rig, ch)
+        hair2(B, rig, ch, head_mesh(B, rig, ch))
+    else:
+        face_and_hair(B, rig, ch)
     # one turn-table empty holds the whole fighter: it yaws them toward the camera and places them on the floor
     turn = link(bpy.data.objects.new('turn', None))
     turn.rotation_euler = (0, 0, -(math.pi / 2 + YAW))
