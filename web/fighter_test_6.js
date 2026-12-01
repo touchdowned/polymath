@@ -1,0 +1,11 @@
+const F=require('/home/claude/margin-reader-desktop/app/fighter.js');const {U,D,L,R,LP,HP,LK,HK,MP,MK}=F;let ok=true;const chk=(n,c,x)=>{console.log((c?'PASS ':'FAIL ')+n,JSON.stringify(x));if(!c)ok=false};
+const mk=(a,b,sa)=>{const G=F.newGame({p1:{ch:a,sa:sa||0,pal:0},p2:{ch:b,sa:0,pal:0},training:true});G.phase='fight';return G};
+// reflection: Tutor's barrier sends Boss's shot back
+{const G=mk('coach','ace',2);G.p[0].x=200;G.p[1].x=420;G.p[0].meter=999;G.p[0].cmd={t:'super'};let refl=0,hp=G.p[1].hp,own=[];for(let i=0;i<260;i++){if(i===45)G.p[1].cmd={t:'spec',k:'qcfP',ex:false,str:1};F.step(G,[0,0]);if(G.msg&&G.msg.t==='REFLECTED')refl=1}chk('Study Wall reflects a projectile, which then hits its thrower',refl===1&&G.p[0].stats.hits>0,{refl,hits:G.p[0].stats.hits})}
+// hold to charge
+{const run=(hold)=>{const G=mk('ace','jab',2);G.p[0].x=200;G.p[1].x=330;G.p[0].meter=999;G.p[0].cmd={t:'super'};let lvl=0,blocked=0,hp=G.p[1].hp;for(let i=0;i<400;i++){F.step(G,[i<hold?HP:0,R]);for(const p of G.proj)lvl=Math.max(lvl,p.lvl||0);}return{lvl,lost:G.p[0].stats.hits}};const a=run(0),b=run(300);chk('Shock Lecture: tap is level 1 and blockable, full hold is level 3 and unblockable',a.lvl===1&&b.lvl===3&&a.lost===0&&b.lost>0,{a,b})}
+// Speed follow-ups
+{const run=(dir)=>{const G=mk('jab','ace');G.p[0].x=300;G.p[1].x=344;let names=[];G.p[0].cmd={t:'spec',k:'qcfK',ex:false,str:1};for(let i=0;i<80;i++){F.step(G,[i>=14&&i<=30&&i%3===0?dir|MK:(i>=14&&i<=30?dir:0),0]);const n=G.p[0].mvName;if(G.p[0].st==='attack'&&names[names.length-1]!==n)names.push(n)}return names};const h=run(0),l=run(D);chk('Double Shift branches into High Finish or Low Finish',h.includes('kfHigh')&&l.includes('kfLow'),{h,l})}
+// back throw arcs differ per fighter
+{const pk=ch=>{const G=mk(ch,'ace');G.p[0].x=300;G.p[1].x=326;let top=0,n=0;for(let i=0;i<120;i++){F.step(G,[i===2?L|LP|LK:i<2?L:0,0]);if(G.p[1].st==='thrown'){top=Math.max(top,G.p[1].y);n++}}return{top:Math.round(top),n,side:Math.sign(G.p[1].x-G.p[0].x)}};const r={};for(const c of ['ace','jab','coach','tank'])r[c]=pk(c);chk('each back throw has its own arc and swaps sides',r.tank.top>r.ace.top&&r.ace.top>r.coach.top&&r.coach.top>r.jab.top&&Object.values(r).every(v=>v.side===-1),r)}
+console.log(ok?'ALL PASSED':'FAILED');process.exit(ok?0:1)
