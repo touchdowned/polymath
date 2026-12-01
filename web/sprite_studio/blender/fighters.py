@@ -89,11 +89,27 @@ def link(o):
 
 
 # ------------------------------------------------------------------ anatomy
+# hand proportions, as fractions of the palm length (wrist to knuckles)
+FINGER_LEN = (0.8, 0.85, 0.8, 0.64)          # index, middle, ring, little
+FINGER_SEGS = (0.46, 0.3, 0.24)              # the three bones of a finger
+FINGER_R = (0.1, 0.088, 0.074)               # each bone is slimmer than the last: tapered fingertips
+THUMB_SEGS = (0.42, 0.3, 0.25)
+# the four combat hands. curl: how far each finger bone has turned toward the palm, in degrees, measured from straight;
+# splay: how far the fingers fan apart; wrist: bent back (+) from the forearm; thumb: where its three bones point (d, s, pn)
+HANDS = {
+    'fist':  dict(curl=(82, 176, 242), splay=0.0, wrist=0, thumb=((0.45, 0.45, 0.77), (0.1, -0.55, 0.83), (-0.05, -0.97, 0.25))),
+    'open':  dict(curl=(18, 46, 74), splay=0.2, wrist=14, thumb=((0.45, 0.88, 0.1), (0.6, 0.76, 0.24), (0.72, 0.55, 0.42))),
+    'spear': dict(curl=(0, 3, 6), splay=0.0, wrist=0, thumb=((0.82, 0.5, 0.28), (0.95, 0.08, 0.3), (0.96, -0.2, 0.2))),
+    'palm':  dict(curl=(-12, -4, 10), splay=0.07, wrist=68, thumb=((0.5, 0.86, 0.05), (0.78, 0.62, 0.08), (0.9, 0.42, 0.1))),
+}
+
+
 class Body:
     """Landmarks for one fighter in model space, in pixels."""
 
     def __init__(self, ch):
         self.ch = ch
+        self.hand = {}
         c = CELLS['chars'][ch]
         self.d = D = DESIGN[ch]
         s = c['body']['h'] * ZOOM
@@ -146,6 +162,30 @@ def build_armature(B):
         bone('uarm.' + sd, sh, el, 'clav.' + sd, True)
         bone('farm.' + sd, el, wr, 'uarm.' + sd, True)
         bone('hand.' + sd, wr, wr + d * 0.55 * u, 'farm.' + sd, True)
+        if K > 1:
+            # the hand's own frame: d along the fingers, s along the knuckle row (toward the index finger), pn out of the palm
+            hs_ = (Vector((0, 1, 0)) - d * d.y).normalized()
+            pn = d.cross(hs_)
+            if pn.x * sx > 0:
+                pn = -pn
+            pn.normalize()
+            PL = 0.4 * u * 1.18 * min(1.22, max(1.0, B.d['arm'] * B.d['mass'] * 0.78))     # palm length, wrist to knuckles
+            B.hand[sd] = dict(d=d.copy(), s=hs_, pn=pn, PL=PL, wr=wr.copy())
+            for i in range(4):                               # 0 index .. 3 little finger; middle finger = 0.85 x palm
+                p0 = wr + d * PL + hs_ * (1.5 - i) * 0.215 * PL
+                par = 'hand.' + sd
+                for k, fr in enumerate(FINGER_SEGS):
+                    ln = FINGER_LEN[i] * fr * PL
+                    bone('f%d%d.%s' % (i, k, sd), p0, p0 + d * ln, par, k > 0)
+                    par = 'f%d%d.%s' % (i, k, sd)
+                    p0 = p0 + d * ln
+            td = (d * 0.55 + hs_ * 0.83).normalized()
+            p0 = wr + d * 0.2 * PL + hs_ * 0.36 * PL + pn * 0.06 * PL
+            par = 'hand.' + sd
+            for k, ln in enumerate(THUMB_SEGS):
+                bone('th%d.%s' % (k, sd), p0, p0 + td * ln * PL, par, k > 0)
+                par = 'th%d.%s' % (k, sd)
+                p0 = p0 + td * ln * PL
         hp = Vector((sx * B.hipx, 0, z['hip']))
         ld = Vector((sx * 0.06, 0, -1)).normalized()
         kn = hp + ld * (z['hip'] - z['knee'])
@@ -208,7 +248,7 @@ def build_body_mesh(B, rig):
     uh = u * hs
     UH = lambda *a: [x * uh for x in a]
     chin = z['chin']
-    nk = 1.3 if K > 1 else 1.0     # a fighter's neck: nearly as wide as the jaw
+    nk = 1.08 if K > 1 else 1.0    # a fighter's neck: thick, but narrower than the jaw so the jawline shows
     blob(V(0, -0.02 * u, (z['neck'] + chin) / 2 + 0.05 * u), U(0.27 * D['neck'] * nk, 0.28 * D['neck'] * nk, 0.42))
     for sx in (1, -1):
         blob(V(sx * 0.36 * u * D['neck'], -0.1 * u, z['shoulder'] + (0.1 + 0.28 * tr) * u), U(0.3 + 0.3 * tr, 0.26 + 0.14 * tr, 0.2 + 0.34 * tr))
@@ -240,7 +280,7 @@ def build_body_mesh(B, rig):
     else:
         # the head is sculpted separately (head_mesh); here just the base of the skull and the two neck muscles
         # that run from behind each ear down to the collar bones
-        blob(V(0, -0.08 * uh, chin + 0.3 * uh), UH(0.27, 0.28, 0.27))
+        blob(V(0, -0.1 * uh, chin + 0.34 * uh), UH(0.22, 0.24, 0.24))
         for sx in (1, -1):
             a0, a1 = V(sx * 0.27 * uh, -0.08 * uh, chin + 0.28 * uh), V(sx * 0.1 * u, 0.2 * u, z['neck'] - 0.05 * u)
             blob((a0 + a1) / 2, [0.085 * u * D['neck'], 0.085 * u * D['neck'], (a1 - a0).length / 2], a1 - a0, stiff=2.5)
@@ -294,6 +334,7 @@ def build_body_mesh(B, rig):
             b = EB['thigh.' + sd]
             cut(b.head_local.lerp(b.tail_local, 0.5) + V(sx * 0.3 * u * t, 0.02 * u, 0), U(0.05, 0.035, 0.7), b.tail_local - b.head_local)
             cut(b.head_local.lerp(b.tail_local, 0.62) + V(sx * 0.1 * u, 0.36 * u * t, 0), U(0.035, 0.05, 0.5), b.tail_local - b.head_local)
+            cut(EB['foot.' + sd].head_local + V(-sx * 0.12 * u, 0.3 * u, -0.37 * u), U(0.13, 0.2, 0.075))      # the arch
     bpy.context.view_layer.update()
     # metaballs -> mesh -> clean voxel remesh -> smooth
     bpy.ops.object.select_all(action='DESELECT')
@@ -434,57 +475,74 @@ def cone(name, base, tip, r, region, rig, bone):
     return ob
 
 
+def oriented(name, center, half, X, Y, Z, region, rig, bone):
+    """An ellipsoid with all three axes aimed: half = (along X, along Y, along Z)."""
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, location=(0, 0, 0))
+    ob = bpy.context.view_layer.objects.active
+    ob.name = name
+    M = Matrix((X.normalized(), Y.normalized(), Z.normalized())).transposed().to_4x4()
+    ob.matrix_world = Matrix.Translation(center) @ M @ Matrix.Diagonal((half[0], half[1], half[2], 1))
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    mat(ob, region)
+    bind_to_bone(ob, rig, bone)
+    return ob
+
+
 def hands_and_feet(B, rig):
-    """Closed fists with a palm, four curled fingers, knuckles and a thumb locked across them; toes, soles and toe caps."""
-    u, D, O = B.u, B.d, B.d['outfit']
+    """One anatomical hand per side, built straight on its finger bones (the pose curls it into a fist, a grab, a spear
+    hand or a palm strike); bare feet with five toes, or soled and toe-capped boots."""
+    u, D, O, z = B.u, B.d, B.d['outfit'], B.z
     EB = {b.name: b for b in rig.data.bones}
-    g = 1.5 * min(1.22, max(1.0, D['arm'] * D['mass'] * 0.78))   # fists drawn large, arcade style; big fighters have bigger ones
     wrapped = any(k in O for k in ('tapehands', 'knucklewraps', 'wraps'))
     for sd, sx in (('R', 1), ('L', -1)):
-        hb = EB['hand.' + sd]
-        wr = hb.head_local
-        d = (hb.tail_local - hb.head_local).normalized()
-        s = (Vector((0, 1, 0)) - d * d.y).normalized()         # along the knuckle row (front to back when the arm hangs)
-        pn = d.cross(s) * sx                                    # palm side
-        if pn.x * sx > 0:
-            pn = -pn
-        pn.normalize()
-        E = lambda nm, c, h, ax, reg=REG['skin']: ellipsoid(nm + '.' + sd, c, [x * u * g for x in h], reg, rig, 'hand.' + sd, axis=ax)
-        kn = wr + d * 0.5 * u * g
-        mode = D.get('hands', ('fist', 'fist'))[0 if sd == 'R' else 1]
-        E('palm', wr + d * 0.27 * u * g + pn * 0.02 * u * g, (0.2, 0.1, 0.24), _frame(s, pn, d), REG['accent'] if wrapped else REG['skin'])
-        if mode != 'fist':     # straight fingers: three joints each, splayed for a grab or held together as a blade
-            sp = 0.22 if mode == 'open' else 0.03
-            for i in range(4):
-                ln = (0.92, 1.0, 0.94, 0.78)[i]
-                fd = (d + s * (i - 1.5) * sp + pn * (0.12 if mode == 'open' else 0.0)).normalized()
-                b0 = kn + s * (i - 1.5) * 0.1 * u * g
-                E('knuckle%d' % i, b0, (0.055, 0.055, 0.055), None)
-                for q, (a0, hl, r) in enumerate(((0.1, 0.11, 0.05), (0.29, 0.09, 0.046), (0.44, 0.07, 0.04))):
-                    E('fing%d%d' % (i, q), b0 + fd * a0 * u * g * ln, (r, r, hl * ln), fd + pn * 0.08 * q * (1 if mode == 'open' else 0))
-            td = (s * 0.9 + d * 0.5).normalized() if mode == 'open' else (d + s * 0.25).normalized()
-            E('thumbA', wr + d * 0.22 * u * g + s * 0.2 * u * g, (0.062, 0.062, 0.12), td)
-            E('thumbB', wr + d * 0.22 * u * g + s * 0.2 * u * g + td * 0.2 * u * g, (0.05, 0.05, 0.1), td)
-        for i in (range(4) if mode == 'fist' else ()):
-            off = s * (i - 1.5) * 0.098 * u * g
-            ln = (1.0, 1.06, 1.0, 0.88)[i]
-            E('knuckle%d' % i, kn + off - pn * 0.02 * u * g, (0.055, 0.055, 0.055), None)
-            E('fingA%d' % i, kn + off + pn * 0.085 * u * g * ln + d * 0.02 * u * g, (0.05, 0.05, 0.11 * ln), pn)
-            E('fingB%d' % i, kn + off + pn * 0.17 * u * g * ln - d * 0.07 * u * g, (0.047, 0.047, 0.095), d)
-            E('fingC%d' % i, kn + off + pn * 0.12 * u * g * ln - d * 0.13 * u * g, (0.042, 0.042, 0.06), pn)
-        if mode == 'fist':
-            E('thumbA', wr + d * 0.22 * u * g + s * 0.19 * u * g + pn * 0.08 * u * g, (0.065, 0.065, 0.13), d + pn * 0.6 + s * 0.3)
-            E('thumbB', kn + s * 0.06 * u * g + pn * 0.2 * u * g - d * 0.04 * u * g, (0.055, 0.055, 0.12), -s + d * 0.15)
-        if 'knucklewraps' in O and mode == 'fist':    # a brass band across the knuckles
-            ellipsoid('kband.' + sd, kn - pn * 0.03 * u * g + d * 0.02 * u * g, (0.045 * u * g, 0.045 * u * g, 0.21 * u * g), REG['metal'], rig, 'hand.' + sd, axis=s)
+        hf = B.hand[sd]
+        d, s, pn, PL, wr = hf['d'], hf['s'], hf['pn'], hf['PL'], hf['wr']
+        hand = 'hand.' + sd
+        preg = REG['accent'] if wrapped else REG['skin']
+        # palm: wider than it is thick, slightly cupped; heel of the hand, the thumb's muscle pad and the edge under the little finger
+        oriented('H_palm.' + sd, wr + d * 0.52 * PL + pn * 0.02 * PL, (0.44 * PL, 0.17 * PL, 0.56 * PL), s, pn, d, preg, rig, hand)
+        oriented('H_heel.' + sd, wr + d * 0.12 * PL, (0.33 * PL, 0.18 * PL, 0.22 * PL), s, pn, d, preg, rig, hand)
+        oriented('H_thenar.' + sd, wr + d * 0.36 * PL + s * 0.26 * PL + pn * 0.11 * PL, (0.2 * PL, 0.15 * PL, 0.34 * PL), s, pn, d + s * 0.35, preg, rig, hand)
+        oriented('H_hypo.' + sd, wr + d * 0.42 * PL - s * 0.3 * PL + pn * 0.08 * PL, (0.13 * PL, 0.13 * PL, 0.36 * PL), s, pn, d, preg, rig, hand)
+        for nm in ('ulna', 'radius'):          # the wrist bones
+            sg = 1 if nm == 'radius' else -1
+            oriented('H_%s.%s' % (nm, sd), wr - d * 0.04 * PL + s * sg * 0.3 * PL - pn * 0.08 * PL, (0.09 * PL,) * 3, s, pn, d, REG['skin'], rig, 'farm.' + sd)
+        for i in range(4):
+            w = (1.0, 1.0, 0.95, 0.84)[i]
+            kb = EB['f%d0.%s' % (i, sd)]
+            oriented('H_knuckle%d.%s' % (i, sd), kb.head_local - pn * 0.05 * PL, (0.115 * PL * w, 0.1 * PL * w, 0.115 * PL * w), s, pn, d, REG['skin'], rig, hand)
+            for k in range(3):
+                b = EB['f%d%d.%s' % (i, k, sd)]
+                ln = (b.tail_local - b.head_local).length
+                r = FINGER_R[k] * PL * w
+                oriented('H_f%d%d.%s' % (i, k, sd), (b.head_local + b.tail_local) / 2, (r, r * 0.92, ln * 0.72), s, pn, d, REG['skin'], rig, b.name)
+                oriented('H_j%d%d.%s' % (i, k, sd), b.head_local.copy(), (r * 1.0, r * 0.95, r * 1.0), s, pn, d, REG['skin'], rig, b.name)   # the joint
+            oriented('H_nail%d.%s' % (i, sd), b.tail_local - d * 0.06 * PL - pn * FINGER_R[2] * PL * w * 0.75, (FINGER_R[2] * PL * w * 0.7, 0.012 * PL, 0.075 * PL), s, pn, d, REG['white'], rig, b.name)
+        for k in range(3):
+            b = EB['th%d.%s' % (k, sd)]
+            td = (b.tail_local - b.head_local)
+            ln = td.length
+            r = (0.15, 0.115, 0.1)[k] * PL
+            side = td.cross(pn).normalized()
+            oriented('H_th%d.%s' % (k, sd), (b.head_local + b.tail_local) / 2, (r, r * 0.9, ln * 0.62), side, pn, td, REG['skin'], rig, b.name)
+        if 'knucklewraps' in O:                # a brass band strapped across the knuckles
+            oriented('H_kband.' + sd, wr + d * 0.86 * PL - pn * 0.12 * PL, (0.46 * PL, 0.05 * PL, 0.1 * PL), s, pn, d, REG['metal'], rig, hand)
+        mode = 'fist'
+        g = 1.0
         # feet
         fb, tb = EB['foot.' + sd], EB['toe.' + sd]
         an = fb.head_local
+        s_ = s
         boots = any(k in O for k in ('boots', 'boots2', 'shoes'))
         if boots:
             reg = REG['sole']
-            ellipsoid('sole.' + sd, an + V(0, 0.34 * u, -0.33 * u), (0.21 * u, 0.6 * u, 0.06 * u), reg, rig, 'foot.' + sd)
-            ellipsoid('heel.' + sd, an + V(0, -0.12 * u, -0.31 * u), (0.19 * u, 0.18 * u, 0.09 * u), reg, rig, 'foot.' + sd)
+            slab('sole.' + sd, an + V(0, 0.3 * u, -0.345 * u), (0.2 * u, 0.5 * u, 0.035 * u), reg, rig, 'foot.' + sd)       # flat sole
+            slab('solefront.' + sd, an + V(0, 0.88 * u, -0.345 * u), (0.19 * u, 0.14 * u, 0.035 * u), reg, rig, 'toe.' + sd)
+            slab('heel.' + sd, an + V(0, -0.1 * u, -0.3 * u), (0.19 * u, 0.15 * u, 0.08 * u), reg, rig, 'foot.' + sd)
+            for q in range(2):                 # creases where the boot folds at the ankle
+                ring('crease%d.%s' % (q, sd), an + V(0, 0.05 * u, (0.02 + 0.1 * q) * u), (0, 0.35, 1), 0.2 * u * D['thigh'] ** 0.5, 0.025 * u, REG['sole'], rig, 'shin.' + sd, segs=14)
             if 'shoes' not in O:
                 ellipsoid('toecap.' + sd, an + V(0, 0.84 * u, -0.24 * u), (0.2 * u, 0.2 * u, 0.13 * u), REG['metal'] if 'boots2' in O else REG['dark'], rig, 'toe.' + sd)
         else:
@@ -493,7 +551,11 @@ def hands_and_feet(B, rig):
                 x = -sx * (0.13 - i * 0.068) * u
                 ellipsoid('toe%d.%s' % (i, sd), an + V(x, (0.98 - 0.035 * i) * u, -0.29 * u), (w * u, 0.11 * u, w * 0.85 * u), REG['skin'], rig, 'toe.' + sd)
                 ellipsoid('toej%d.%s' % (i, sd), an + V(x, (0.84 - 0.03 * i) * u, -0.25 * u), (w * 0.9 * u, 0.07 * u, w * 0.9 * u), REG['skin'], rig, 'toe.' + sd)
-            ellipsoid('anklebone.' + sd, an + V(sx * 0.13 * u, -0.02 * u, 0.0), (0.05 * u, 0.06 * u, 0.06 * u), REG['skin'], rig, 'shin.' + sd)
+                ellipsoid('toenail%d.%s' % (i, sd), an + V(x, (1.02 - 0.035 * i) * u, -0.29 * u + w * 0.75 * u), (w * 0.6 * u, 0.045 * u, 0.012 * u), REG['white'], rig, 'toe.' + sd)
+            ellipsoid('ball.' + sd, an + V(-sx * 0.06 * u, 0.7 * u, -0.27 * u), (0.2 * u, 0.14 * u, 0.09 * u), REG['skin'], rig, 'foot.' + sd)
+            ellipsoid('anklebone.' + sd, an + V(sx * 0.14 * u, -0.02 * u, 0.02 * u), (0.05 * u, 0.065 * u, 0.065 * u), REG['skin'], rig, 'shin.' + sd)
+            ellipsoid('ankleboneIn.' + sd, an + V(-sx * 0.13 * u, 0.0, 0.06 * u), (0.045 * u, 0.06 * u, 0.06 * u), REG['skin'], rig, 'shin.' + sd)
+            ellipsoid('achilles.' + sd, an + V(0, -0.17 * u, 0.12 * u), (0.05 * u, 0.05 * u, 0.2 * u), REG['skin'], rig, 'shin.' + sd)
 
 
 def _frame(xa, ya, za):
@@ -735,7 +797,7 @@ def stripe(ob, B, region):
 # per-fighter head shape: taper (how much the face narrows to the chin), jaw (square jaw corners), cheek (cheekbones),
 # long (face length), slant (brow anger), lid (how far the upper lid closes: narrowed eyes), iris colour id
 HEADS = {
-    'tank':  dict(taper=0.24, jaw=0.05, cheek=0.012, long=1.0, slant=0.5, lid=0.45, nose=1.15),
+    'tank':  dict(taper=0.24, jaw=0.05, cheek=0.012, long=0.98, slant=0.55, lid=0.5, nose=1.15, snarl=1, hairline=0.12),
     'eum':   dict(taper=0.4, jaw=0.022, cheek=0.03, long=1.02, slant=0.32, lid=0.5, nose=1.0),
     'coach': dict(taper=0.46, jaw=0.012, cheek=0.034, long=1.08, slant=0.12, lid=0.3, nose=1.1),
     'ace':   dict(taper=0.36, jaw=0.03, cheek=0.022, long=1.0, slant=0.4, lid=0.4, nose=1.0),
@@ -764,8 +826,12 @@ def head_shape(P, hp):
     ends = np.where(z < -0.13, np.exp(-((z + 0.13) / 0.022) ** 2), np.where(z > 0.07, np.exp(-((z - 0.07) / 0.05) ** 2), 1.0))
     d += hp['nose'] * (0.018 + 0.105 * t) * np.exp(-(x / (0.032 + 0.03 * t)) ** 2) * ends               # nose: narrow bridge to a fuller tip
     d += 0.028 * g(0, -0.245, 0.095, 0.022)                                                             # upper lip
-    d += 0.03 * g(0, -0.31, 0.08, 0.026)                                                                # lower lip
-    d -= 0.02 * g(0, -0.277, 0.11, 0.011)                                                               # the line between them
+    if hp.get('snarl'):                        # lips drawn back off the teeth: the lower lip drops and the corners pull wide
+        d += 0.03 * g(0, -0.345, 0.09, 0.022)
+        d -= 0.03 * g(0, -0.29, 0.12, 0.028)
+    else:
+        d += 0.03 * g(0, -0.31, 0.08, 0.026)                                                            # lower lip
+        d -= 0.02 * g(0, -0.277, 0.11, 0.011)                                                           # the line between them
     d -= 0.012 * g(0, -0.35, 0.09, 0.02)                                                                # dip above the chin
     d += 0.045 * g(0, -0.44, 0.1, 0.06)                                                                 # chin
     y = y + d * front
@@ -815,8 +881,16 @@ def head_mesh(B, rig, ch):
         E('brow.%d' % sx, (sx * 0.16, by + 0.004, 0.118 - 0.012 * hp['slant']), (0.105, 0.028, 0.02), REG['hair'], (-sx * hp['slant'], 0.1, 1))
         E('ear.%d' % sx, (sx * 0.365, -0.05, 0.0), (0.03, 0.075, 0.1), REG['skin'], (sx * 0.25, -0.2, 1))
         E('earin.%d' % sx, (sx * 0.385, -0.04, 0.0), (0.012, 0.04, 0.06), REG['eye'], (sx * 0.25, -0.2, 1))
-    my = surf(0, -0.277)
-    E('mouthline', (0, my + 0.008, -0.277), (0.085, 0.016, 0.007), REG['eye'])
+    if hp.get('snarl'):                        # clenched teeth: two rows, the gaps between them, dark corners
+        my = surf(0, -0.29)
+        E('mouthdark', (0, my - 0.004, -0.29), (0.115, 0.03, 0.036), REG['eye'])
+        E('teethU', (0, my + 0.008, -0.278), (0.095, 0.026, 0.015), REG['white'])
+        E('teethL', (0, my + 0.006, -0.304), (0.085, 0.026, 0.013), REG['white'])
+        for q in range(-3, 4):
+            E('gap%d' % q, (q * 0.026, my + 0.03, -0.29), (0.004, 0.006, 0.026), REG['eye'])
+    else:
+        my = surf(0, -0.277)
+        E('mouthline', (0, my + 0.008, -0.277), (0.085, 0.016, 0.007), REG['eye'])
     return dict(u=u, cz=cz, W=W, E=E, surf=surf, hp=hp, H=H)
 
 
@@ -833,7 +907,7 @@ def hair2(B, rig, ch, hd):
     ob.data.vertices.foreach_get('co', P)
     P = P.reshape(n, 3)
     Hh = head_shape(P, hp) * 1.035
-    hairline = 0.2 if style != 'crest2' else 0.2
+    hairline = hp.get('hairline', 0.2)
     keep = (Hh[:, 2] > hairline + 0.5 * np.clip(Hh[:, 1], 0, 1) - 0.17) | ((Hh[:, 1] < -0.02) & (Hh[:, 2] > -0.14))
     Wd = np.stack([Hh[:, 0] * u, Hh[:, 1] * u, hd['cz'] + Hh[:, 2] * u], 1).astype(np.float32)
     ob.data.vertices.foreach_set('co', Wd.ravel())
@@ -857,8 +931,8 @@ def hair2(B, rig, ch, hd):
         for row in range(5):
             for i in range(9):
                 a = (i / 8 - 0.5) * 2.5
-                bx, bz = math.sin(a) * (0.3 - 0.02 * row), 0.42 - 0.1 * row - 0.1 * abs(a)
-                by = 0.18 - 0.16 * row - 0.2 * abs(a)
+                bx, bz = math.sin(a) * (0.3 - 0.02 * row), 0.4 - 0.1 * row - 0.1 * abs(a)
+                by = 0.3 - 0.17 * row - 0.2 * abs(a)
                 ln = 0.55 + 0.22 * row + 0.2 * rnd.rand()
                 lock(k, (bx, by, bz), (bx * 1.35 + 0.08 * rnd.randn(), by - 0.5 - 0.12 * row, bz + 0.12 - ln * (0.25 + 0.2 * row) + 0.1 * rnd.rand()), 0.11 + 0.02 * rnd.rand())
                 k += 1
@@ -1135,7 +1209,7 @@ class Poser:
         self.dir = {b.name: (b.tail_local - b.head_local).normalized() for b in rig.data.bones}
         self.order = [b.name for b in rig.data.bones]   # parents come first
 
-    def pose(self, f):
+    def pose(self, f, hands=None):
         lean, head, aF0, aF1, aB0, aB1, lF0, lF1, lB0, lB1, dy, dx, mode = f
         B, rig, R = self.B, self.rig, math.radians
         Xq = lambda a: Quaternion((1, 0, 0), a)
@@ -1168,6 +1242,21 @@ class Poser:
             Dw['foot.' + sd] = Xq(-tp) @ Quaternion()
             # the fist keeps lining up with the forearm, turned slightly in
             Dw['hand.' + sd] = Dw['farm.' + sd]
+        tgt = {}
+        if B.hand:
+            modes = hands or B.d.get('hands', ('fist', 'fist'))
+            for sd, mode in zip(('R', 'L'), modes):
+                hf, hp_ = B.hand[sd], HANDS[mode]
+                d, s, pn = hf['d'], hf['s'], hf['pn']
+                if hp_['wrist']:
+                    Dw['hand.' + sd] = Dw['farm.' + sd] @ Quaternion(d.cross(pn).normalized(), -R(hp_['wrist']))
+                for i in range(4):
+                    for k in range(3):
+                        a = R(hp_['curl'][k])
+                        tgt['f%d%d.%s' % (i, k, sd)] = ((d * math.cos(a) + pn * math.sin(a)) + s * (1.5 - i) * hp_['splay'] * (1 if k == 0 else 0.6)).normalized()
+                for k in range(3):
+                    t = hp_['thumb'][k]
+                    tgt['th%d.%s' % (k, sd)] = (d * t[0] + s * t[1] + pn * t[2]).normalized()
         # apply: basis = rest^-1 * Dparent^-1 * D * rest
         D = {}
         for n in self.order:
@@ -1175,6 +1264,8 @@ class Poser:
             p = b.parent.name if b.parent else None
             Dp = D[p] if p else Quaternion()
             Db = Dw.get(n, Dp)
+            if n in tgt:        # finger bones: aim at their target, carried by the hand's own rotation
+                Db = D['hand.' + n[-1]] @ self.dir[n].rotation_difference(tgt[n])
             D[n] = Db
             Rr = self.rest[n]
             rig.pose.bones[n].rotation_quaternion = Rr.inverted() @ Dp.inverted() @ Db @ Rr
@@ -1236,9 +1327,9 @@ def frame_index(row, i):
     raise KeyError(row)
 
 
-def render_cell(f, path):
+def render_cell(f, path, hands=None):
     sc = bpy.context.scene
-    anc = STATE['poser'].pose(f)
+    anc = STATE['poser'].pose(f, hands)
     sc.render.filepath = path
     bpy.ops.render.render(write_still=True)
     return anc
@@ -1390,3 +1481,27 @@ def sheet_chunk(ch, n=25):
         json.dump(JOB['anchors'], open(os.path.join(ROOT, 'out', ch + '_anchors.json'), 'w'))
         JOB['done'] = True
     return dict(ch=ch, k=JOB['k'], n=len(JOB['cells']), done=JOB['done'], seconds=round(time.time() - t0, 1))
+
+
+def closeup(ch, bone, name, yaw=40, span=3.0, size=420, f=None, hands=None, off=(0, 0, 0), tilt=0):
+    """Close-up of one part: frame `span` head-heights around a bone, seen from `yaw` degrees off profile."""
+    if STATE.get('ch') != ch:
+        build(ch)
+    B, turn, sc, rig = STATE['B'], STATE['turn'], bpy.context.scene, STATE['rig']
+    keep = (tuple(turn.rotation_euler), sc.camera.location.copy(), sc.camera.data.ortho_scale, sc.render.resolution_x, sc.render.resolution_y)
+    turn.rotation_euler = (math.radians(tilt), 0, -(math.pi / 2 + math.radians(yaw)))
+    STATE['poser'].pose(f or [0, 0, 8, 12, 8, 12, 4, -6, -4, -6, 0, 0, 0], hands)
+    bpy.context.view_layer.update()
+    pb = rig.pose.bones[bone]
+    c = rig.matrix_world @ ((pb.head + pb.tail) / 2)
+    sc.camera.location = (c.x + off[0] * B.u, -400, c.z + off[2] * B.u)
+    sc.camera.data.ortho_scale = span * B.u
+    sc.render.resolution_x = sc.render.resolution_y = size * SS
+    tmp = os.path.join(ROOT, 'out', '_cell.png')
+    sc.render.filepath = tmp
+    bpy.ops.render.render(write_still=True)
+    save_png(shrink(tmp, size, size), os.path.join(ROOT, 'out', name + '.png'))
+    turn.rotation_euler = keep[0]
+    sc.camera.location, sc.camera.data.ortho_scale = keep[1], keep[2]
+    sc.render.resolution_x, sc.render.resolution_y = keep[3], keep[4]
+    return name
