@@ -673,7 +673,8 @@ function load2D(def){const src=def.src;let S=SHEET2D[src];if(S)return S;S=SHEET2
       def.order.forEach((name,i)=>{const f=fr[i],c=document.createElement('canvas');c.width=f.w;c.height=f.h;c.getContext('2d').drawImage(cv,f.x,f.y,f.w,f.h,0,0,f.w,f.h);S.frames[name]={cv:c,w:f.w,h:f.h,ax:f.ax,ay:f.ay,sx:f.x,sy:f.y}});
       S.scale=def.tall/S.frames[def.order[0]].h;S.sheet=cv;S.ok=true}
     catch(e){S.failed=true;S.err=String(e&&e.message||e);if(typeof console!=='undefined')console.warn('2D sheet '+src+': '+S.err)}};
-  S.img.onerror=()=>{S.failed=true};S.img.src=sheetURL(src);return S}
+  S.img.onerror=()=>{S.failed=true};S.img.crossOrigin='anonymous';   /* the sheet may be served from another origin (the site's file storage): without this the browser refuses to let us read its pixels */
+  S.img.src=sheetURL(src);return S}
 /* Which pose to show, and how to push it about: with six drawings, the movement between them is done by easing the picture
    itself: a lean back before a swing, a lunge and stretch as it lands, a recoil on impact, a squash on landing.
    Returns {k: pose name, ox, oy: offset in game pixels (ox = forward), sx, sy: stretch, rot: lean in radians (forward +)} */
