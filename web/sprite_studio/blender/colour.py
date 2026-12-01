@@ -12,7 +12,9 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, '..', '..', '..', 'app', 'fighter.js')
-HAIR = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22'}
+HAIR = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22', 'eum': '#3a2a1c'}
+METAL = {'eum': '#c08a3e'}                      # bronze
+EXTRA = {'eum': [['#b98058', '#a3262b', '#5a4632', '#e6dcc4', '#4a2f1c']]}   # fighters not yet in the game
 REG = dict(skin=1, top=2, pants=3, accent=4, dark=5, hair=6, eye=7, metal=8, glow=9, top2=10, sole=11, white=12)
 
 
@@ -24,7 +26,9 @@ def hexc(h):
 def palettes():
     js = subprocess.run(['node', '-e', "const F=require(%r);const o={};for(const c in F.CHARS)o[c]=F.CHARS[c].pal;console.log(JSON.stringify(o))" % APP],
                         capture_output=True, text=True, check=True).stdout
-    return json.loads(js)
+    d = json.loads(js)
+    d.update({k: v for k, v in EXTRA.items() if k not in d})
+    return d
 
 
 def to_lin(v):
@@ -36,7 +40,7 @@ def bases(ch, pal):
     p = [hexc(x) for x in pal]
     dark = np.maximum(p[4], hexc('#2b2b36'))
     b = {REG['skin']: p[0], REG['top']: p[1], REG['pants']: p[2], REG['accent']: p[3], REG['dark']: dark,
-         REG['hair']: hexc(HAIR[ch]), REG['eye']: hexc('#1a0f14'), REG['metal']: hexc('#b9bfcc'),
+         REG['hair']: hexc(HAIR[ch]), REG['eye']: hexc('#1a0f14'), REG['metal']: hexc(METAL.get(ch, '#b9bfcc')),
          REG['glow']: p[3] * 0.4 + 255 * 0.6, REG['white']: hexc('#efe6da'), REG['top2']: p[1] * 0.55 + dark * 0.2, REG['sole']: dark}
     return b
 

@@ -17,6 +17,31 @@ ROOT = os.path.join(os.path.expanduser('~'), 'Documents', 'polymath-sprites')
 CELLS = json.load(open(os.path.join(ROOT, 'in', 'cells.json')))
 ZOOM = CELLS['zoom']
 SS = 4                                   # supersampling: render 4x, shrink by majority vote
+K = 1                                    # sprite scale: 1 = one sprite pixel per game pixel; 3 = high-res sprites, three per game pixel
+
+
+def hires(k=3, ss=3):
+    """Switch to high-resolution sprites (k sprite pixels per game pixel). Rebuild the fighter afterwards."""
+    global K, SS
+    K, SS = k, ss
+    STATE.clear()
+    return dict(K=K, SS=SS)
+
+
+def cell_size(ch):
+    w, h = CELLS['chars'][ch]['frame'][:2]
+    return w * K, h * K
+
+
+# Fighting stances for the high-res pass: low, wide and coiled. Same numbers as the game's poses:
+# [lean, head, lead arm (shoulder, elbow), rear arm, lead leg (hip, knee), rear leg, dy, dx, mode]
+STANCE = {
+    'ace':   [16, 6, 54, 92, 12, 122, 46, -58, -18, -46, 0, 0, 0],
+    'jab':   [10, 4, 44, 104, 4, 128, 40, -50, -22, -40, 0, 0, 0],
+    'coach': [12, 6, 66, 58, -6, 118, 44, -54, -24, -40, 0, 0, 0],
+    'tank':  [30, 16, 44, 62, 20, 78, 44, -58, -22, -48, 0, 0, 0],
+    'eum':   [18, 8, 72, 34, 6, 126, 50, -62, -22, -44, 0, 0, 0],
+}
 YAW = math.radians(40)                   # how far the fighter turns from profile toward the camera
 KEY = Vector((-0.85, -0.35, 0.85)).normalized()   # warm key light: upper left, in front
 RIM = Vector((0.85, 0.9, 0.45)).normalized()     # rim light: behind, right
@@ -33,10 +58,15 @@ DESIGN = {
                   hair='swept', outfit=['tank', 'shorts', 'tapehands', 'tapeshins', 'sash']),
     'coach': dict(shoulder=2.45, mass=1.22, chest=1.18, waist=0.95, hip=1.0, neck=1.15, arm=1.15, thigh=1.12, legs=4.2, heads=7.8,
                   hair='crop', outfit=['undershirt', 'coat', 'pants', 'gauntlets', 'boots', 'collar']),
+    # Eumenes: a general-scholar. Sleeveless tunic, leather strip skirt, chest harness, one bronze shoulder guard, greaves.
+    'eum':   dict(shoulder=2.35, mass=1.18, chest=1.12, waist=0.93, hip=1.0, neck=1.1, arm=1.12, thigh=1.1, legs=4.1, heads=7.8,
+                  hair='short', outfit=['tunic', 'pteruges', 'harness', 'pauldron', 'knucklewraps', 'greaves', 'sandals']),
     'tank':  dict(shoulder=2.95, mass=1.45, chest=1.45, waist=1.35, hip=1.3, neck=1.6, arm=1.45, thigh=1.45, legs=3.95, heads=8.0,
                   hair='beard', outfit=['singlet', 'cuffs', 'boots2', 'liftbelt', 'chain']),
 }
-HAIRCOL = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22'}
+HAIRCOL = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22', 'eum': '#3a2a1c'}
+if 'eum' not in CELLS['chars']:   # until the game has his move data, Eumenes borrows Boss's frames at his own size
+    CELLS['chars']['eum'] = dict(body=dict(CELLS['chars']['ace']['body'], h=1.08), frame=[144, 144, 72, 136], frames=CELLS['chars']['ace']['frames'])
 
 
 def V(*a): return Vector(a)
@@ -135,7 +165,7 @@ def build_body_mesh(B, rig):
     u, z, D = B.u, B.z, B.d
     m, w = D['mass'], D['waist']
     mb = bpy.data.metaballs.new(B.ch + '_meat')
-    mb.resolution = mb.render_resolution = max(0.28, 0.035 * u)
+    mb.resolution = mb.render_resolution = max(0.28, 0.035 * u) * (0.6 if K > 1 else 1)
     mb.threshold = 0.6
     ob = link(bpy.data.objects.new(B.ch + '_meat', mb))
     EB = {b.name: b for b in rig.data.bones}
@@ -215,6 +245,23 @@ def build_body_mesh(B, rig):
         blob(an + V(0, -0.08 * u, -0.17 * u), U(0.15, 0.19, 0.17))                              # heel
         blob(an + V(0, 0.36 * u, -0.2 * u), U(0.18, 0.44, 0.14))                                # foot
         blob(an + V(0, 0.8 * u, -0.26 * u), U(0.17, 0.16, 0.09), stiff=3)                       # toes
+    if K > 1:
+        # carve the lines an inker would draw: chest cleft, mid-line of the abs, under the pecs, between the arm and thigh muscles
+        def cut(c, h, axis=None):
+            e = blob(c, h, axis, stiff=1.2)
+            e.use_negative = True
+        cut(V(0, 0.5 * u * D['chest'], z['chest'] + 0.08 * u), U(0.035, 0.12, 0.3))
+        cut(V(0, 0.46 * u * w, z['waist'] + 0.15 * u), U(0.03, 0.1, 0.5))
+        for sx in (1, -1):
+            cut(V(sx * 0.36 * u * D['chest'], 0.5 * u * D['chest'], z['chest'] - 0.27 * u * m), U(0.3 * m, 0.1, 0.035))
+            cut(V(sx * 0.45 * u * w, 0.3 * u * w, z['waist'] + 0.1 * u), U(0.03, 0.12, 0.42))
+        for sd, sx in (('R', 1), ('L', -1)):
+            b = EB['uarm.' + sd]
+            cut(b.head_local.lerp(b.tail_local, 0.5) + V(sx * 0.27 * u * a, 0, 0), U(0.05, 0.035, 0.42), b.tail_local - b.head_local)
+            cut(b.head_local.lerp(b.tail_local, 0.2) + V(sx * 0.2 * u * a, 0.12 * u, 0), U(0.2 * a, 0.2 * a, 0.03), b.tail_local - b.head_local)
+            b = EB['thigh.' + sd]
+            cut(b.head_local.lerp(b.tail_local, 0.5) + V(sx * 0.3 * u * t, 0.02 * u, 0), U(0.05, 0.035, 0.7), b.tail_local - b.head_local)
+            cut(b.head_local.lerp(b.tail_local, 0.62) + V(sx * 0.1 * u, 0.36 * u * t, 0), U(0.035, 0.05, 0.5), b.tail_local - b.head_local)
     bpy.context.view_layer.update()
     # metaballs -> mesh -> clean voxel remesh -> smooth
     bpy.ops.object.select_all(action='DESELECT')
@@ -225,11 +272,14 @@ def build_body_mesh(B, rig):
     body.name = B.ch + '_body'
     rm = body.modifiers.new('remesh', 'REMESH')
     rm.mode = 'VOXEL'
-    rm.voxel_size = max(0.3, 0.042 * u)
+    rm.voxel_size = max(0.3, 0.042 * u) * (0.55 if K > 1 else 1)
     sm = body.modifiers.new('smooth', 'SMOOTH')
-    sm.factor, sm.iterations = 0.6, 4
+    sm.factor, sm.iterations = (0.5, 3) if K > 1 else (0.6, 4)
     bpy.ops.object.modifier_apply(modifier='remesh')
     bpy.ops.object.modifier_apply(modifier='smooth')
+    if K > 1:
+        for p in body.data.polygons:
+            p.use_smooth = True
     return body
 
 
@@ -326,6 +376,19 @@ def ellipsoid(name, center, h, region, rig, bone, axis=None):
     return ob
 
 
+def slab(name, center, half, region, rig, bone, yaw=0.0, bevel=0.0):
+    """A flat strap or plate: a box, turned about the vertical."""
+    bpy.ops.mesh.primitive_cube_add(size=2, location=center)
+    ob = bpy.context.view_layer.objects.active
+    ob.name = name
+    ob.scale = half
+    ob.rotation_euler = (0, 0, yaw)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    mat(ob, region)
+    bind_to_bone(ob, rig, bone)
+    return ob
+
+
 def cone(name, base, tip, r, region, rig, bone):
     d = Vector(tip) - Vector(base)
     bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=r, radius2=0, depth=d.length, location=Vector(base) + d / 2)
@@ -378,6 +441,34 @@ def dress(B, body, rig):
                 return t_on('thigh.' + sideb(b), co) < 0.72
             return False
         out.append(shell(body, 'coat', coat, 0.75, REG['top'], folds=0.45))
+    if 'tunic' in O:     # sleeveless tunic, belted, falling to mid-thigh
+        def tunic(i, co, b):
+            nm = b.split('.')[0]
+            if nm in torso:
+                return co.z < z['neck'] - 0.05 * u and not (co.z > z['chest'] + 0.35 * u and abs(co.x) < 0.2 * u and co.y > 0)
+            return nm == 'thigh' and t_on('thigh.' + sideb(b), co) < 0.3
+        out.append(shell(body, 'tunic', tunic, 0.3, REG['top'], folds=0.4))
+    if 'pteruges' in O:  # a skirt of leather strips hanging from a broad war belt, each tipped with a bronze stud
+        wz = z['waist'] - 0.2 * u
+        ring('warbelt', (0, 0.02 * u, wz), (0, 0, 1), 0.64 * u * D['waist'], 0.15 * u, REG['dark'], rig, 'pelvis', segs=32, flat=2.2)
+        ellipsoid('beltboss', (0, 0.8 * u * D['waist'], wz), (0.17 * u, 0.06 * u, 0.17 * u), REG['metal'], rig, 'pelvis')
+        n = 14
+        for k in range(n):
+            ang = (k + 0.5) / n * math.tau
+            rx, ry = math.sin(ang) * 0.72 * u * D['hip'], math.cos(ang) * 0.62 * u * D['hip']
+            bone = 'pelvis' if ry < -0.2 * u else ('thigh.R' if rx > 0 else 'thigh.L')
+            ln = 0.62 * u + 0.08 * u * (k % 2)
+            slab('strip%d' % k, (rx, ry + 0.02 * u, wz - 0.2 * u - ln), (0.13 * u, 0.035 * u, ln), REG['dark'], rig, bone, yaw=-ang)
+            ellipsoid('striptip%d' % k, (rx * 1.04, ry * 1.04 + 0.02 * u, wz - 0.2 * u - 2 * ln + 0.1 * u), (0.06 * u,) * 3, REG['metal'], rig, bone)
+    if 'harness' in O:   # crossed leather straps over the chest with a bronze disc where they meet
+        cz = z['chest'] + 0.05 * u
+        for sx in (1, -1):
+            ring('strap%d' % sx, (0, 0.0, cz), (sx * 0.72, 0.0, 0.7), 0.74 * u * D['chest'], 0.07 * u, REG['dark'], rig, 'chest', segs=32, flat=1.8)
+        ellipsoid('disc', (0, 0.6 * u * D['chest'], cz + 0.02 * u), (0.17 * u, 0.06 * u, 0.17 * u), REG['metal'], rig, 'chest')
+    if 'pauldron' in O:  # one layered bronze guard on the lead shoulder
+        for k in range(3):
+            ellipsoid('pauldron%d' % k, (B.sh + 0.1 * u, -0.03 * u, z['shoulder'] + 0.12 * u - k * 0.2 * u),
+                      ((0.42 + 0.05 * k) * u * D['mass'], (0.44 + 0.05 * k) * u * D['mass'], 0.2 * u), REG['metal'], rig, 'clav.R' if k == 0 else 'uarm.R')
     if 'singlet' in O:   # wrestling singlet: two straps, striped
         def singlet(i, co, b):
             nm = b.split('.')[0]
@@ -434,6 +525,18 @@ def dress(B, body, rig):
                 q = ax.orthogonal().normalized()
                 q2 = ax.cross(q)
                 ellipsoid('stud.' + sd + str(k), p + (q * math.cos(ang) + q2 * math.sin(ang)) * 0.36 * u * D['arm'], (0.06 * u,) * 3, REG['metal'], rig, 'farm.' + sd)
+        if 'knucklewraps' in O:
+            out.append(shell(body, 'kwrap.' + sd, lambda i, co, b, sd=sd: b == 'hand.' + sd and t_on('hand.' + sd, co) < 0.85 or b == 'farm.' + sd and t_on('farm.' + sd, co) > 0.5,
+                             0.18, REG['accent'], folds=0.2, fold_axis='X'))
+        if 'greaves' in O:   # bronze shin guards, strapped behind
+            sb = EB['shin.' + sd]
+            out.append(shell(body, 'greave.' + sd, lambda i, co, b, sd=sd, sb=sb: b == 'shin.' + sd and 0.08 < t_on('shin.' + sd, co) < 0.9 and co.y > sb.head_local.y - 0.08 * u,
+                             0.4, REG['metal']))
+            for tt in (0.25, 0.7):
+                ring('gstrap.' + sd + str(tt), sb.head_local.lerp(sb.tail_local, tt), sb.tail_local - sb.head_local, 0.24 * u * D['thigh'], 0.04 * u, REG['dark'], rig, 'shin.' + sd)
+        if 'sandals' in O:
+            out.append(shell(body, 'sandal.' + sd, lambda i, co, b, sd=sd: b in ('foot.' + sd, 'toe.' + sd) and co.z < z['ankle'] - 0.12 * u, 0.2, REG['dark']))
+            ring('sstrap.' + sd, EB['foot.' + sd].head_local + V(0, 0.02 * u, 0.05 * u), (0, 0.3, 1), 0.2 * u, 0.04 * u, REG['dark'], rig, 'shin.' + sd)
         if 'shoes' in O:
             out.append(shell(body, 'shoe.' + sd, lambda i, co, b, sd=sd: b in ('foot.' + sd, 'toe.' + sd) or b == 'shin.' + sd and co.z < z['ankle'] + 0.1 * u, 0.18, REG['accent']))
         if 'boots' in O or 'boots2' in O:
@@ -484,9 +587,14 @@ def face_and_hair(B, rig, ch):
     for sx in (1, -1):
         ellipsoid('eyewhite.%d' % sx, (sx * 0.155 * u, 0.355 * u, hz + 0.01 * u), (0.095 * u, 0.04 * u, 0.06 * u), REG['white'], rig, 'head')
         ellipsoid('eye.%d' % sx, (sx * 0.14 * u, 0.385 * u, hz + 0.0 * u), (0.045 * u, 0.025 * u, 0.055 * u), REG['eye'], rig, 'head')
-        ellipsoid('brow.%d' % sx, (sx * 0.16 * u, 0.385 * u, hz + 0.1 * u), (0.12 * u, 0.05 * u, 0.035 * u), REG['hair'], rig, 'head',
-                  axis=(0, 0.2, 1))
-    ellipsoid('mouth', (0, 0.36 * u, z['chin'] + 0.16 * u), (0.08 * u, 0.03 * u, 0.018 * u), REG['eye'], rig, 'head')
+        # brows slant down toward the nose: a scowl
+        ellipsoid('brow.%d' % sx, (sx * 0.16 * u, 0.39 * u, hz + 0.085 * u), (0.13 * u, 0.05 * u, 0.04 * u), REG['hair'], rig, 'head',
+                  axis=(-sx * 0.42, 0.15, 1))
+    ellipsoid('mouth', (0, 0.36 * u, z['chin'] + 0.16 * u), (0.1 * u, 0.03 * u, 0.02 * u), REG['eye'], rig, 'head')
+    for sx in (1, -1):   # the corners of the mouth turn down
+        ellipsoid('mouthc.%d' % sx, (sx * 0.1 * u, 0.345 * u, z['chin'] + 0.14 * u), (0.03 * u, 0.025 * u, 0.02 * u), REG['eye'], rig, 'head')
+    if ch == 'eum':      # an old cut across the cheek
+        ellipsoid('scar', (0.2 * u, 0.33 * u, hz - 0.12 * u), (0.02 * u, 0.02 * u, 0.13 * u), REG['eye'], rig, 'head', axis=(0.5, 0, 1))
     style = D['hair']
     top = z['headtop']
 
@@ -524,6 +632,12 @@ def face_and_hair(B, rig, ch):
     elif style == 'crop':
         cap('hair', 0.05, h=0.03, front=0.28)
         ellipsoid('goatee', (0, 0.31 * u, z['chin'] + 0.05 * u), (0.1 * u, 0.06 * u, 0.12 * u), REG['hair'], rig, 'head')
+    elif style == 'short':   # cropped, swept back off the forehead
+        cap('hair', 0.02, h=0.05, front=0.3)
+        for k in range(7):
+            ang = (k / 6 - 0.5) * 1.8
+            base = Vector((math.sin(ang) * 0.3 * u, 0.3 * u - 0.08 * u * abs(ang), top - 0.14 * u))
+            cone('sweep%d' % k, base, base + Vector((math.sin(ang) * 0.1 * u, -0.42 * u, 0.1 * u)), 0.14 * u, REG['hair'], rig, 'head')
     elif style == 'beard':
         cap('hair', 0.1, h=0.02)
         ellipsoid('topknot', (0, -0.35 * u, top - 0.05 * u), (0.16 * u, 0.16 * u, 0.14 * u), REG['hair'], rig, 'head')
@@ -606,7 +720,7 @@ def setup_render(ch):
     w, h, ax, ay = CELLS['chars'][ch]['frame']
     sc = bpy.context.scene
     sc.render.engine = 'BLENDER_EEVEE' if 'BLENDER_EEVEE' in [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items] else 'BLENDER_EEVEE_NEXT'
-    sc.render.resolution_x, sc.render.resolution_y = w * SS, h * SS
+    sc.render.resolution_x, sc.render.resolution_y = w * K * SS, h * K * SS
     sc.render.resolution_percentage = 100
     sc.render.film_transparent = True
     sc.render.dither_intensity = 0.0
@@ -642,9 +756,31 @@ def setup_render(ch):
     ls.select_material_boundary = True
     ls.select_contour = True
     ls.linestyle.color = (0, 0, 0)
-    ls.linestyle.thickness = 3.0
+    ls.linestyle.thickness = 3.0 if K == 1 else SS * 1.35
     ls.linestyle.thickness_position = 'INSIDE'
     ls.linestyle.alpha = 1.0
+    if K > 1:
+        # high-res pass: a second, finer pen draws the anatomy inside the figure (muscle ridges and valleys,
+        # the soft contours where a form turns away, sharp creases), the lines a comic inker adds by hand
+        ls.select_crease = False
+        fs.use_smoothness = True
+        fs.use_suggestive_contours = True
+        fs.use_ridges_and_valleys = True
+        fs.crease_angle = math.radians(140)
+        while len(fs.linesets) > 1:
+            fs.linesets.remove(fs.linesets[-1])
+        l2 = fs.linesets.new('anatomy')
+        l2.linestyle = bpy.data.linestyles.new('anatomy')
+        l2.select_by_visibility = True
+        l2.visibility = 'VISIBLE'
+        for k in ('silhouette', 'border', 'contour', 'material_boundary', 'edge_mark', 'external_contour'):
+            setattr(l2, 'select_' + k, False)
+        l2.select_crease = True
+        l2.select_suggestive_contour = True
+        l2.select_ridge_valley = True
+        l2.linestyle.color = (0, 0, 0)
+        l2.linestyle.thickness = SS * 0.9
+        l2.linestyle.alpha = 1.0
     cam = bpy.data.cameras.new('cam')
     cam.type = 'ORTHO'
     cam.ortho_scale = max(w, h)
@@ -771,7 +907,9 @@ def render_cell(f, path):
 def shrink(path, w, h):
     """Load a 4x render and shrink it: each pixel takes the most common of its 16 samples; ink wins when it covers a third."""
     img = bpy.data.images.load(path, check_existing=False)
-    a = (np.array(img.pixels[:], dtype=np.float32).reshape(h * SS, w * SS, 4) * 255 + 0.5).astype(np.uint32)
+    buf = np.empty(h * SS * w * SS * 4, np.float32)
+    img.pixels.foreach_get(buf)
+    a = (buf.reshape(h * SS, w * SS, 4) * 255 + 0.5).astype(np.uint32)
     bpy.data.images.remove(img)
     a = a[::-1]
     op = a[..., 3] >= 128
@@ -789,7 +927,7 @@ def shrink(path, w, h):
     out[..., 1] = (best >> 8) & 255
     out[..., 2] = best & 255
     out[..., 3] = np.where(solid & (best != 0), 255, 0)
-    inked = solid & (ink_n >= 5)
+    inked = solid & (ink_n >= max(2, SS * SS // 3))
     out[inked] = (0, 0, 0, 255)
     return out
 
@@ -808,12 +946,12 @@ def preview(ch, cells, name='preview'):
     """Render a handful of cells, e.g. [('idle',0),('sHK',5)], side by side."""
     if STATE.get('ch') != ch:
         build(ch)
-    w, h = CELLS['chars'][ch]['frame'][:2]
+    w, h = cell_size(ch)
     tmp = os.path.join(ROOT, 'out', '_cell.png')
     strip = np.zeros((h, w * len(cells), 4), np.uint8)
     t0 = time.time()
     for k, (row, i) in enumerate(cells):
-        f = CELLS['chars'][ch]['frames'][frame_index(row, i)]
+        f = STANCE[ch] if row == 'stance' else CELLS['chars'][ch]['frames'][frame_index(row, i)]
         render_cell(f, tmp)
         strip[:, k * w:(k + 1) * w] = shrink(tmp, w, h)
     save_png(strip, os.path.join(ROOT, 'out', name + '_' + ch + '.png'))
@@ -827,7 +965,7 @@ JOB = {}
 def sheet_job(ch):
     if STATE.get('ch') != ch:
         build(ch)
-    w, h = CELLS['chars'][ch]['frame'][:2]
+    w, h = cell_size(ch)
     cols = max(n for _, n in CELLS['rows'])
     JOB.clear()
     JOB.update(ch=ch, w=w, h=h, k=0, frames=CELLS['chars'][ch]['frames'], sheet=np.zeros((h * len(CELLS['rows']), w * cols, 4), np.uint8),
@@ -880,7 +1018,7 @@ def portrait(ch, size=64):
     tmp = os.path.join(ROOT, 'out', '_cell.png')
     sc.render.filepath = tmp
     bpy.ops.render.render(write_still=True)
-    save_png(shrink(tmp, size, size), os.path.join(ROOT, 'out', ch + '_portrait_id.png'))
+    save_png(shrink(tmp, size, size), os.path.join(ROOT, 'out', ch + '_portrait_id.png'))  # portraits are sized directly, not by K
     turn.rotation_euler = keep[0]
     sc.camera.location, sc.camera.data.ortho_scale = keep[1], keep[2]
     sc.render.resolution_x, sc.render.resolution_y = keep[3], keep[4]
@@ -891,7 +1029,7 @@ def sheet_chunk(ch, n=25):
     """Render the next n cells of the sheet in this call (steady and easy to watch); saves the sheet when complete."""
     if STATE.get('ch') != ch:
         build(ch)
-    w, h = CELLS['chars'][ch]['frame'][:2]
+    w, h = cell_size(ch)
     if JOB.get('ch') != ch or JOB.get('mode') != 'chunk':
         cols = max(k for _, k in CELLS['rows'])
         JOB.clear()
