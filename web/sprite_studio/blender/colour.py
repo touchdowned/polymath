@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, '..', '..', '..', 'app', 'fighter.js')
 HAIR = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22', 'eum': '#3a2a1c'}
 METAL = {'eum': '#c08a3e'}                      # bronze
-EXTRA = {'eum': [['#b98058', '#a3262b', '#5a4632', '#e6dcc4', '#4a2f1c']]}   # fighters not yet in the game
+EXTRA = {'eum': [['#b98058', '#a3262b', '#5a4632', '#cfc3a6', '#4a2f1c']]}   # fighters not yet in the game
 REG = dict(skin=1, top=2, pants=3, accent=4, dark=5, hair=6, eye=7, metal=8, glow=9, top2=10, sole=11, white=12)
 
 

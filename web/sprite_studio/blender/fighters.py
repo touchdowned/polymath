@@ -258,7 +258,6 @@ def build_body_mesh(B, rig):
         for sd, sx in (('R', 1), ('L', -1)):
             b = EB['uarm.' + sd]
             cut(b.head_local.lerp(b.tail_local, 0.5) + V(sx * 0.27 * u * a, 0, 0), U(0.05, 0.035, 0.42), b.tail_local - b.head_local)
-            cut(b.head_local.lerp(b.tail_local, 0.2) + V(sx * 0.2 * u * a, 0.12 * u, 0), U(0.2 * a, 0.2 * a, 0.03), b.tail_local - b.head_local)
             b = EB['thigh.' + sd]
             cut(b.head_local.lerp(b.tail_local, 0.5) + V(sx * 0.3 * u * t, 0.02 * u, 0), U(0.05, 0.035, 0.7), b.tail_local - b.head_local)
             cut(b.head_local.lerp(b.tail_local, 0.62) + V(sx * 0.1 * u, 0.36 * u * t, 0), U(0.035, 0.05, 0.5), b.tail_local - b.head_local)
@@ -446,8 +445,8 @@ def dress(B, body, rig):
             nm = b.split('.')[0]
             if nm in torso:
                 return co.z < z['neck'] - 0.05 * u and not (co.z > z['chest'] + 0.35 * u and abs(co.x) < 0.2 * u and co.y > 0)
-            return nm == 'thigh' and t_on('thigh.' + sideb(b), co) < 0.3
-        out.append(shell(body, 'tunic', tunic, 0.3, REG['top'], folds=0.4))
+            return nm == 'thigh' and t_on('thigh.' + sideb(b), co) < 0.22
+        out.append(shell(body, 'tunic', tunic, 0.25, REG['top'], folds=0.3))
     if 'pteruges' in O:  # a skirt of leather strips hanging from a broad war belt, each tipped with a bronze stud
         wz = z['waist'] - 0.2 * u
         ring('warbelt', (0, 0.02 * u, wz), (0, 0, 1), 0.64 * u * D['waist'], 0.15 * u, REG['dark'], rig, 'pelvis', segs=32, flat=2.2)
@@ -455,10 +454,10 @@ def dress(B, body, rig):
         n = 14
         for k in range(n):
             ang = (k + 0.5) / n * math.tau
-            rx, ry = math.sin(ang) * 0.72 * u * D['hip'], math.cos(ang) * 0.62 * u * D['hip']
+            rx, ry = math.sin(ang) * 0.86 * u * D['hip'], math.cos(ang) * 0.8 * u * D['hip']
             bone = 'pelvis' if ry < -0.2 * u else ('thigh.R' if rx > 0 else 'thigh.L')
             ln = 0.62 * u + 0.08 * u * (k % 2)
-            slab('strip%d' % k, (rx, ry + 0.02 * u, wz - 0.2 * u - ln), (0.13 * u, 0.035 * u, ln), REG['dark'], rig, bone, yaw=-ang)
+            slab('strip%d' % k, (rx, ry + 0.02 * u, wz - 0.2 * u - ln), (0.15 * u, 0.04 * u, ln), REG['dark'], rig, bone, yaw=-ang)
             ellipsoid('striptip%d' % k, (rx * 1.04, ry * 1.04 + 0.02 * u, wz - 0.2 * u - 2 * ln + 0.1 * u), (0.06 * u,) * 3, REG['metal'], rig, bone)
     if 'harness' in O:   # crossed leather straps over the chest with a bronze disc where they meet
         cz = z['chest'] + 0.05 * u
@@ -765,7 +764,7 @@ def setup_render(ch):
         ls.select_crease = False
         fs.use_smoothness = True
         fs.use_suggestive_contours = True
-        fs.use_ridges_and_valleys = True
+        fs.use_ridges_and_valleys = False
         fs.crease_angle = math.radians(140)
         while len(fs.linesets) > 1:
             fs.linesets.remove(fs.linesets[-1])
@@ -777,7 +776,10 @@ def setup_render(ch):
             setattr(l2, 'select_' + k, False)
         l2.select_crease = True
         l2.select_suggestive_contour = True
-        l2.select_ridge_valley = True
+        l2.select_ridge_valley = False     # too scratchy on sculpted forms
+        l2.linestyle.use_length_min = True  # drop specks: only strokes long enough to read as a drawn line
+        l2.linestyle.length_min = 7.0 * K * SS
+        l2.linestyle.chaining = 'PLAIN'
         l2.linestyle.color = (0, 0, 0)
         l2.linestyle.thickness = SS * 0.9
         l2.linestyle.alpha = 1.0
