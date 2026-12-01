@@ -30,12 +30,17 @@ const ASSETS={
   fighters:{
     ace:  {sheets:['ace_sprites.png',  'ace_sprites_2.png',  'ace_sprites_3.png'],  frameW:128,frameH:128,anchorX:64,anchorY:120,standH:76},
     jab:  {sheets:['jab_sprites.png',  'jab_sprites_2.png',  'jab_sprites_3.png'],  frameW:128,frameH:128,anchorX:64,anchorY:120,standH:76},
-    tank: {sheets:['tank_sprites.png', 'tank_sprites_2.png', 'tank_sprites_3.png'], frameW:176,frameH:160,anchorX:84,anchorY:152,standH:104.12},
+    tank: {sheets:['tank_sprites.png', 'tank_sprites_2.png', 'tank_sprites_3.png'], frameW:176,frameH:160,anchorX:84,anchorY:152,standH:104.12,
+           /* a hand-drawn 2D sheet on a magenta background: keyed and sliced when it loads (see SHEET2D below). `order` names the
+              poses as they are found reading the sheet top to bottom, left to right; `tall` = how tall the idle pose stands, in game pixels */
+           sheet2d:{src:'stumper_sheet.png',order:['idle','walk','punch','palm','grab','hit'],tall:98}},
     coach:{sheets:['coach_sprites.png','coach_sprites_2.png','coach_sprites_3.png'],frameW:144,frameH:144,anchorX:72,anchorY:136,standH:84.36}
   },
   /* Head pictures (the app's own characters). They are painted onto the built-in figure and baked into the template sheets.
      If you draw your own full sheets you do not need these. */
-  heads:{ace:'head_boss.png',jab:'head_speed.png',tank:'head_stumper.png',coach:'head_tutor.png'}
+  heads:{ace:'head_boss.png',jab:'head_speed.png',tank:'head_stumper.png',coach:'head_tutor.png'},
+  /* painted portraits for the HUD and the select screen; a fighter without one uses its head picture */
+  busts:{tank:'bust_stumper.png'}
 };
 /* Which row each animation is on, and how many frames it has. Order = row number, top row is 0.
    [name, frames, frames-per-second (0 = not time based), loops]
@@ -606,6 +611,99 @@ function blendPose(a,b,t){if(!a)return JSON.parse(JSON.stringify(b));const m=(x,
 
 /* ---------- view ---------- */
 const SHEETS={};
+/* ============================ 2D SPRITE SHEETS: chroma key + automatic slicer ============================
+   A sheet is a handful of poses painted on a flat magenta (#FF00FF) background, in any layout.
+   keySheet() works on raw RGBA pixels (no DOM, so it can be tested on its own):
+     1. background = R > 200 && B > 200 && G < 80, made transparent;
+     2. the two pixels next to the background are "un-mixed": whatever share of magenta they carry is taken back out and
+        becomes transparency, so black outlines keep a soft edge with no pink fringe;
+     3. poses are found as connected blobs of what is left, and sorted top to bottom, then left to right;
+     4. each pose gets a foot anchor: anchorY = its lowest pixel, anchorX = the middle of the boot soles (the pixels in the
+        bottom 6% of the pose), so the feet stay planted whatever the arms and hair are doing. */
+/* The screen is still 384 x 216 game pixels, but the canvas holds RES x RES real pixels for each, so painted 2D sprites keep their detail. */
+const RES=3;
+const KEY_RGB=[255,0,255];
+function keySheet(px,w,h,want){
+  const N=w*h,bg=new Uint8Array(N);
+  for(let i=0,p=0;i<N;i++,p+=4)if(px[p]>200&&px[p+2]>200&&px[p+1]<80){bg[i]=1;px[p+3]=0}
+  /* edge feather: two rings of pixels round the background */
+  let ring=bg;
+  for(let pass=0;pass<2;pass++){const next=ring.slice();
+    for(let y=0;y<h;y++)for(let x0=0;x0<w;x0++){const i=y*w+x0;if(ring[i])continue;
+      if(!((x0>0&&ring[i-1])||(x0<w-1&&ring[i+1])||(y>0&&ring[i-w])||(y<h-1&&ring[i+w])))continue;
+      const p=i*4,r=px[p],g=px[p+1],b=px[p+2],m=Math.min(r,b)-g;next[i]=1;
+      if(m>24){const k=Math.min(1,m/250),a=1-k;      // k = how much of this pixel is background showing through
+        if(a<.12){px[p+3]=0;bg[i]=1}
+        else{px[p]=Math.max(0,Math.min(255,(r-k*KEY_RGB[0])/a));px[p+1]=Math.max(0,Math.min(255,(g-k*KEY_RGB[1])/a));px[p+2]=Math.max(0,Math.min(255,(b-k*KEY_RGB[2])/a));px[p+3]=Math.round(px[p+3]*a)}}}
+    ring=next}
+  /* any pink left anywhere inside (specks the painter missed) is pulled to neutral */
+  for(let i=0,p=0;i<N;i++,p+=4){if(bg[i])continue;const r=px[p],g=px[p+1],b=px[p+2],m=Math.min(r,b)-g;if(m>60&&Math.abs(r-b)<50){px[p]=r-m*.85;px[p+2]=b-m*.85}}
+  /* blobs, on a coarse grid (4 px cells) so it is quick */
+  const C=4,gw=Math.ceil(w/C),gh=Math.ceil(h/C),cell=new Uint8Array(gw*gh);
+  for(let y=0;y<h;y++)for(let x0=0;x0<w;x0++)if(!bg[y*w+x0])cell[(y>>2)*gw+(x0>>2)]=1;
+  const lab=new Int32Array(gw*gh),boxes=[],st=[];
+  for(let s0=0;s0<gw*gh;s0++){if(!cell[s0]||lab[s0])continue;const id=boxes.length+1,bx={x0:gw,y0:gh,x1:0,y1:0,n:0};lab[s0]=id;st.push(s0);
+    while(st.length){const c=st.pop(),cx=c%gw,cy=(c-cx)/gw;bx.n++;if(cx<bx.x0)bx.x0=cx;if(cx>bx.x1)bx.x1=cx;if(cy<bx.y0)bx.y0=cy;if(cy>bx.y1)bx.y1=cy;
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=gw||ny>=gh)continue;const n=ny*gw+nx;if(cell[n]&&!lab[n]){lab[n]=id;st.push(n)}}}
+    boxes.push(bx)}
+  boxes.sort((a,b)=>b.n-a.n);
+  const big=boxes[0]?boxes[0].n:0;let keep=boxes.filter(b=>b.n>big*.12);if(want&&keep.length>want)keep=keep.slice(0,want);
+  /* loose bits (a flying braid, a chain link) belong to the pose whose box they touch or sit nearest */
+  for(const b of boxes){if(keep.includes(b)||b.n<3)continue;let best=null,bd=1e9;for(const k of keep){const dx=Math.max(0,k.x0-b.x1,b.x0-k.x1),dy=Math.max(0,k.y0-b.y1,b.y0-k.y1),d=Math.hypot(dx,dy);if(d<bd){bd=d;best=k}}
+    if(best&&bd<=6){best.x0=Math.min(best.x0,b.x0);best.y0=Math.min(best.y0,b.y0);best.x1=Math.max(best.x1,b.x1);best.y1=Math.max(best.y1,b.y1)}}
+  /* reading order: rows first (poses whose middles are within half a pose height share a row), then left to right */
+  keep.sort((a,b)=>(a.y0+a.y1)-(b.y0+b.y1));const rows=[];
+  for(const b of keep){const cy=(b.y0+b.y1)/2,r=rows.find(r=>Math.abs(r.cy-cy)<(b.y1-b.y0)*.5);if(r)r.items.push(b);else rows.push({cy,items:[b]})}
+  const frames=[];
+  for(const r of rows){r.items.sort((a,b)=>a.x0-b.x0);for(const b of r.items){
+    /* exact bounds at full size */
+    let X0=w,Y0=h,X1=-1,Y1=-1;const ax0=Math.max(0,b.x0*C),ay0=Math.max(0,b.y0*C),ax1=Math.min(w-1,b.x1*C+C-1),ay1=Math.min(h-1,b.y1*C+C-1);
+    for(let y=ay0;y<=ay1;y++)for(let x0=ax0;x0<=ax1;x0++)if(px[(y*w+x0)*4+3]>40){if(x0<X0)X0=x0;if(x0>X1)X1=x0;if(y<Y0)Y0=y;if(y>Y1)Y1=y}
+    if(X1<0)continue;
+    const fh=Y1-Y0+1,band=Math.max(3,Math.round(fh*.06));let sx0=w,sx1=-1;
+    for(let y=Y1-band+1;y<=Y1;y++)for(let x0=X0;x0<=X1;x0++)if(px[(y*w+x0)*4+3]>120){if(x0<sx0)sx0=x0;if(x0>sx1)sx1=x0}
+    if(sx1<0){sx0=X0;sx1=X1}
+    frames.push({x:X0,y:Y0,w:X1-X0+1,h:fh,ax:Math.round((sx0+sx1)/2)-X0,ay:fh-1})}}
+  return frames}
+const SHEET2D={};
+function load2D(def){const src=def.src;let S=SHEET2D[src];if(S)return S;S=SHEET2D[src]={ok:false,frames:{},img:new Image()};
+  S.img.onload=()=>{try{const w=S.img.naturalWidth,h=S.img.naturalHeight,cv=document.createElement('canvas');cv.width=w;cv.height=h;const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(S.img,0,0);
+      const id=g.getImageData(0,0,w,h),fr=keySheet(id.data,w,h,def.order.length);g.putImageData(id,0,0);
+      if(fr.length<def.order.length)throw new Error('found '+fr.length+' poses, expected '+def.order.length);
+      def.order.forEach((name,i)=>{const f=fr[i],c=document.createElement('canvas');c.width=f.w;c.height=f.h;c.getContext('2d').drawImage(cv,f.x,f.y,f.w,f.h,0,0,f.w,f.h);S.frames[name]={cv:c,w:f.w,h:f.h,ax:f.ax,ay:f.ay,sx:f.x,sy:f.y}});
+      S.scale=def.tall/S.frames[def.order[0]].h;S.sheet=cv;S.ok=true}
+    catch(e){S.failed=true;S.err=String(e&&e.message||e);if(typeof console!=='undefined')console.warn('2D sheet '+src+': '+S.err)}};
+  S.img.onerror=()=>{S.failed=true};S.img.src=sheetURL(src);return S}
+/* Which pose to show, and how to push it about: with six drawings, the movement between them is done by easing the picture
+   itself: a lean back before a swing, a lunge and stretch as it lands, a recoil on impact, a squash on landing.
+   Returns {k: pose name, ox, oy: offset in game pixels (ox = forward), sx, sy: stretch, rot: lean in radians (forward +)} */
+function pose2D(G,f){const o={k:'idle',ox:0,oy:0,sx:1,sy:1,rot:0},ez=t=>t*t*(3-2*t),br=Math.sin(G.f/13);
+  switch(f.st){
+    case'attack':{const mv=f.mv,nm=f.mvName||'',t=f.f,thr=mv.lvl==='t'||mv.pose==='grab'&&!/palm/.test(nm),kick=/K$|kick|kf/i.test(nm);
+      const pose=/palm/.test(nm)||mv.pose==='shoulder'?'palm':thr?'grab':nm==='Taunt'?'grab':kick?'walk':'punch',heavy=mv.dmg>=85||mv.spec||mv.sup,reach=heavy?7:3.5;
+      if(t<=mv.su){const u=ez(t/Math.max(1,mv.su));o.k=mv.su>5&&u<.55?'idle':pose;o.ox=-reach*.6*Math.sin(u*Math.PI*.9);o.sx=1-.05*Math.sin(u*Math.PI);o.sy=1+.05*Math.sin(u*Math.PI);o.rot=-.05*Math.sin(u*Math.PI)}
+      else if(t<=mv.su+mv.ac){const u=(t-mv.su)/Math.max(1,mv.ac);o.k=pose;o.ox=reach*(1-.25*u);o.sx=1+.07*(1-u);o.sy=1-.05*(1-u);o.rot=.04;
+        if(G.hitstop>0&&f.connected){o.ox-=1.5;o.sx=.97;o.sy=1.03}}          // impact: the whole body jars back while the game holds its breath
+      else{const u=ez(Math.min(1,(t-mv.su-mv.ac)/Math.max(1,mv.re)));o.k=u<.6?pose:'idle';o.ox=reach*.75*(1-u);o.sx=1+.02*(1-u)}
+      if(mv.cr){o.sy*=.86;o.sx*=1.05}break}
+    case'walk':o.k=Math.floor(f.walkT/(15*f.c.body.h))%2?'walk':'idle';o.oy=-Math.abs(Math.sin(f.walkT/(15*f.c.body.h)*Math.PI))*1.5;break;
+    case'dashF':o.k='walk';o.rot=.1;o.sx=1.05;o.sy=.96;break;
+    case'dashB':o.k='walk';o.rot=-.08;break;
+    case'crouch':{const u=Math.min(1,f.f/5);o.sy=1-.2*u;o.sx=1+.08*u;break}
+    case'prejump':o.sy=.86;o.sx=1.1;break;
+    case'air':o.k='walk';o.sy=1+Math.min(.07,Math.abs(f.vy)*.012);o.sx=2-o.sy;o.rot=f.vx*f.face*.02;break;
+    case'land':{const u=Math.min(1,f.f/6);o.sy=.86+.14*u;o.sx=1.1-.1*u;break}
+    case'block':{const u=Math.max(0,1-f.f/6);o.k='hit';o.ox=-2*u;o.rot=.1;o.sy=f.crB?.84:1;break}
+    case'hit':{const u=Math.max(0,1-f.f/8);o.k='hit';o.ox=-3*u;o.rot=-.07*u;o.sx=1-.04*u;o.sy=(f.crB?.84:1)*(1+.04*u);break}
+    case'dizzy':o.k='hit';o.rot=.06*Math.sin(G.f/9);break;
+    case'airhit':o.k='hit';o.rot=-.5-Math.min(.6,f.f*.03);o.oy=-10;break;
+    case'thrown':o.k='hit';o.rot=-.9;o.oy=-12;break;
+    case'down':case'ko':o.k='hit';if(f.air){o.rot=-1.1;o.oy=-12}else{o.rot=-1.42;o.oy=-17;const u=Math.max(0,1-f.f/7);o.oy-=4*u*Math.abs(Math.sin(f.f*.9))}break;
+    case'wake':{const u=ez(Math.min(1,f.f/14));o.k=u>.7?'idle':'hit';o.rot=-1.42*(1-u);o.oy=-17*(1-u);break}
+    case'parry':o.k='palm';o.ox=1.5;break;
+    default:o.sy=1+.012*br;o.sx=1-.008*br}
+  if(o.k==='idle'&&f.st!=='attack'&&((G.phase==='ko'&&G.koBy===f.id&&G.pf>40)))o.k='grab';
+  return o}
 function sheetURL(src){return /^(data:|blob:|https?:|\/)/.test(src)?src:HERE+ASSETS.base.replace(/^\.\//,'')+src+VQ}
 function loadSheet(src){let S=SHEETS[src];if(!S){S=SHEETS[src]={img:new Image(),ok:false};S.img.onload=()=>{S.ok=true};S.img.onerror=()=>{S.ok=false;S.failed=true};S.img.src=sheetURL(src)}return S}
 const HEADS={};
@@ -680,7 +778,7 @@ const HUD_CSS='.fg-screen{container-type:inline-size}.fg-hud{position:absolute;i
 '@keyframes fgblink{50%{opacity:.35}}';
 function injectStyle(){if(typeof document==='undefined'||document.getElementById('fg-style'))return;const st=document.createElement('style');st.id='fg-style';st.textContent='.fg-screen{position:relative}'+HUD_CSS;document.head.append(st)}
 function mount(host,cfg){
-  host.innerHTML='<div class="fg"><div class="fg-screen"><canvas width="'+W+'" height="'+H+'" class="fg-cv"></canvas><div class="fg-hud"></div></div><div class="fg-side"></div><div class="fg-touch" hidden><div class="fg-pad"><button data-b="'+U+'" class="u">▲</button><button data-b="'+L+'" class="l">◀</button><button data-b="'+R+'" class="r">▶</button><button data-b="'+D+'" class="d">▼</button></div><div class="fg-btns"><button data-b="'+LP+'">LP</button><button data-b="'+MP+'">MP</button><button data-b="'+HP+'">HP</button><button data-b="'+LK+'">LK</button><button data-b="'+MK+'">MK</button><button data-b="'+HK+'">HK</button></div></div></div>';
+  host.innerHTML='<div class="fg"><div class="fg-screen"><canvas width="'+W*RES+'" height="'+H*RES+'" class="fg-cv"></canvas><div class="fg-hud"></div></div><div class="fg-side"></div><div class="fg-touch" hidden><div class="fg-pad"><button data-b="'+U+'" class="u">▲</button><button data-b="'+L+'" class="l">◀</button><button data-b="'+R+'" class="r">▶</button><button data-b="'+D+'" class="d">▼</button></div><div class="fg-btns"><button data-b="'+LP+'">LP</button><button data-b="'+MP+'">MP</button><button data-b="'+HP+'">HP</button><button data-b="'+LK+'">LK</button><button data-b="'+MK+'">MK</button><button data-b="'+HK+'">HK</button></div></div></div>';
   injectStyle();ready();
   const root=host.firstChild,cv=root.querySelector('canvas'),x=cv.getContext('2d'),side=root.querySelector('.fg-side');x.imageSmoothingEnabled=false;
   const G=newGame(cfg);const AI=[cfg.p1.cpu?makeAI(cfg.p1.cpu):null,cfg.p2.cpu?makeAI(cfg.p2.cpu):null],dT={};
@@ -719,7 +817,19 @@ function mount(host,cfg){
         ch[0].x=ax;ch[0].y=ay;for(let it=0;it<3;it++)for(let i=1;i<n;i++){const p=ch[i],q=ch[i-1],dx=p.x-q.x,dy=p.y-q.y,dl=Math.hypot(dx,dy)||1,k2=(dl-L)/dl;p.x-=dx*k2;p.y-=dy*k2;if(p.y>GY)p.y=GY}}})}
   function clothDraw(f,which){const defs=CLOTH[f.ch];if(!f.cloth||!defs)return;const pal=f.c.pal[f.pal]||f.c.pal[0];defs.forEach((def,ci)=>{if((def[0]==='neck')!==which)return;const ch=f.cloth[ci];if(!ch)return;const col=def[3]==='top'?pal[1]:!def[3]||def[3]==='trim'?pal[3]:def[3],th=def[4]||2,chain=def[5]==='chain';
       for(const pass of [0,1])for(let i=1;i<ch.length;i++){const a=ch[i-1],b=ch[i],steps=Math.ceil(Math.hypot(b.x-a.x,b.y-a.y));for(let s2=0;s2<=steps;s2++){const px=Math.round(a.x+(b.x-a.x)*s2/steps-G.cam),py=Math.round(a.y+(b.y-a.y)*s2/steps);if(chain&&(s2+i)%3===2)continue;if(pass===0){x.fillStyle='#14110f';x.fillRect(px-1,py-1,th+2,th+2)}else{x.fillStyle=(i===ch.length-1&&s2>steps/2)||(chain&&i%2)?shade(col,.75):col;x.fillRect(px,py,th,th)}}}})}
-  function drawFighter(f){const flash=f.flash>0&&f.flash%2?f.flashC:null;const S=sheetOf(f);
+  const sheet2Of=f=>{const def=ASSETS.fighters[f.ch],d2=def&&def.sheet2d;if(!d2||f.pal>0&&!d2.allPals)return null;const S=load2D(d2);return S.ok?S:null};
+  /* a painted 2D fighter: one keyed drawing, eased about by pose2D, with the arcade trimmings drawn round it */
+  function draw2D(f,S,flash){const o=pose2D(G,f),fr=S.frames[o.k]||S.frames.idle,sc=S.scale,jit=G.hitstop>0&&(f.st==='hit'||f.st==='airhit')?(G.f%2?1:-1):0;
+    const ex=f.st==='attack'&&f.ex,parry=f.st==='parry'||f.pSucc>0,sup=f.st==='attack'&&f.mv.sup,blk=f.st==='block'&&f.f<5;
+    const tinted=col=>{if(tintCv.width<fr.w||tintCv.height<fr.h){tintCv.width=Math.max(tintCv.width,fr.w);tintCv.height=Math.max(tintCv.height,fr.h)}tx.globalCompositeOperation='source-over';tx.clearRect(0,0,fr.w,fr.h);tx.drawImage(fr.cv,0,0);tx.globalCompositeOperation='source-in';tx.fillStyle=col;tx.fillRect(0,0,fr.w,fr.h);tx.globalCompositeOperation='source-over'};
+    const put=(im,dx,dy)=>x.drawImage(im,0,0,fr.w,fr.h,-fr.ax+dx/sc,-fr.ay+dy/sc,fr.w,fr.h);
+    x.save();x.translate(Math.round(f.x-G.cam)+jit+f.face*o.ox,GY-f.y+o.oy);x.scale(f.face*sc*o.sx,sc*o.sy);if(o.rot)x.rotate(o.rot);x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';
+    if(ex||sup||parry){tinted(parry?'#74c0fc':sup?'#ffe066':'#ffd43b');const r=sup&&G.f%4<2?2:1.2;x.globalAlpha=parry?.8:.95;for(let a=0;a<8;a++)put(tintCv,Math.cos(a*.785)*r,Math.sin(a*.785)*r);x.globalAlpha=1}
+    put(fr.cv,0,0);
+    if(flash||blk){tinted(flash||'#ffe066');x.globalAlpha=flash?.82:.4*(1-f.f/5);put(tintCv,0,0);x.globalAlpha=1}
+    x.restore();x.imageSmoothingEnabled=false;
+    if(f.pSucc>0){const u=1-f.pSucc/20,cx=f.x-G.cam,cy=GY-f.y-S.frames.idle.h*sc*.5;x.save();x.globalAlpha=1-u;x.strokeStyle='#74c0fc';x.lineWidth=2.4*(1-u)+.6;x.beginPath();x.ellipse(cx,cy,14+u*34,20+u*40,0,0,6.3);x.stroke();x.strokeStyle='#e7f5ff';x.lineWidth=.7;x.beginPath();x.ellipse(cx,cy,10+u*28,15+u*34,0,0,6.3);x.stroke();x.restore()}}
+  function drawFighter(f){const flash=f.flash>0&&f.flash%2?f.flashC:null;const S2=sheet2Of(f);if(S2)return draw2D(f,S2,flash);const S=sheetOf(f);
     const jit=G.hitstop>0&&(f.st==='hit'||f.st==='airhit')?(G.f%2?1:-1):0;
     if(S){const d=S.def,fr=spriteFrame(G,f,S.anims);clothStep(f,fr,d,1);clothDraw(f,false);const sc0=(76*f.c.body.h)/d.standH,sc=Math.abs(sc0-1)<.03?1:sc0*(ASSETS.zoom||1)/(ASSETS.zoom||1);x.save();x.translate(Math.round(f.x-G.cam)+jit,Math.round(GY-f.y));x.scale(f.face*sc,sc);   // feet (anchor) sit on the floor line; flipped when facing left
       const sxp=fr.col*d.frameW,syp=fr.row*d.frameH,ex=f.st==='attack'&&f.ex,parry=f.st==='parry'||f.pSucc>0;
@@ -803,7 +913,7 @@ function mount(host,cfg){
   /* announcer: the browser's own speech voice calls the round, the fight and the K.O. */
   const say=t=>{try{const sy=window.speechSynthesis;if(!sy)return;const u=new SpeechSynthesisUtterance(t);u.rate=1.15;u.pitch=.7;u.volume=.8;sy.cancel();sy.speak(u)}catch(e){}};
   function hud(){G.p.forEach((f,i)=>{const h=HU[i],c=h.c,who=two?'P'+(i+1):AI[i]?'CPU':i?'DUMMY':'YOU';
-      put(c,'ch',f.ch+f.sa.name,()=>{const hs=ASSETS.heads&&ASSETS.heads[f.ch];if(hs){h.face.src=sheetURL(hs);h.face.hidden=false}else h.face.hidden=true;h.sa.innerHTML='<span class="fg-num">'+(['I','II','III'][f.saI]||'I')+'</span> '+String(f.sa.name).replace(/[&<>]/g,'');h.meter.innerHTML=Array.from({length:f.sa.stocks},()=>'<div><i></i></div>').join('');h.segs=[...h.meter.querySelectorAll('i')]});
+      put(c,'ch',f.ch+f.sa.name,()=>{const hs=(ASSETS.busts&&ASSETS.busts[f.ch])||(ASSETS.heads&&ASSETS.heads[f.ch]);if(hs){h.face.src=sheetURL(hs);h.face.hidden=false}else h.face.hidden=true;h.sa.innerHTML='<span class="fg-num">'+(['I','II','III'][f.saI]||'I')+'</span> '+String(f.sa.name).replace(/[&<>]/g,'');h.meter.innerHTML=Array.from({length:f.sa.stocks},()=>'<div><i></i></div>').join('');h.segs=[...h.meter.querySelectorAll('i')]});
       put(c,'name',f.c.name+'|'+who,()=>{h.name.textContent=f.c.name;h.name.dataset.who=who});
       put(c,'hp',Math.round(f.hp/f.c.hp*1000),v=>{h.hp.style.width=v/10+'%';h.hp.classList.toggle('low',v<250)});put(c,'red',Math.round(f.red/f.c.hp*1000),v=>{h.red.style.width=v/10+'%'});
       const sf=f.st==='dizzy'?1:f.stun/f.c.stunMax;put(c,'stun',Math.round(sf*100),v=>{h.stun.style.width=v+'%';h.stun.parentNode.classList.toggle('hot',v>75)});
@@ -817,9 +927,9 @@ function mount(host,cfg){
     put(HC,'t',cfg.training?'∞':String(Math.max(0,Math.ceil(G.timer/60))).padStart(2,'0'),v=>{hTimer.textContent=v;hTimer.classList.toggle('low',+v<=10)});
     const big=G.phase==='intro'?(G.pf<50?'ROUND '+G.round:'FIGHT!'):G.msg&&G.msg.f>=0&&(G.msg.t==='K.O.'||G.msg.t==='TIME')?G.msg.t:'';put(HC,'mv',paused?G.p[0].ch+'|'+G.p[0].sa.name:'',v=>{hMoves.innerHTML=v?moveList(G.p[0])+(two?moveList(G.p[1]):''):'';hMoves.classList.toggle('on',!!v)});
     put(HC,'big',big,v=>{if(v&&!cfg.mute)say(v==='K.O.'?'K O':v.replace('!',''));hBig.textContent=v;hBig.className='fg-big'+(v?' on':'')+(v==='FIGHT!'?' gold':'')})}
-  function draw(){const sh=G.shake>0?[(Math.random()-.5)*G.shake,(Math.random()-.5)*G.shake]:[0,0];x.setTransform(1,0,0,1,0,0);x.imageSmoothingEnabled=false;drawStage(sh[0],sh[1]);x.save();x.translate(Math.round(sh[0]),Math.round(sh[1]));
+  function draw(){const sh=G.shake>0?[(Math.random()-.5)*G.shake,(Math.random()-.5)*G.shake]:[0,0];x.setTransform(RES,0,0,RES,0,0);x.imageSmoothingEnabled=false;drawStage(sh[0],sh[1]);x.save();x.translate(Math.round(sh[0]),Math.round(sh[1]));
     if(G.freeze>0){x.fillStyle='rgba(8,8,30,.72)';x.fillRect(0,0,W,H);const f=G.p[G.freezeBy];x.strokeStyle='#ffe066';x.lineWidth=1;for(let i=0;i<14;i++){const a=i/14*6.283+G.f*.1;x.beginPath();x.moveTo(f.x-G.cam+Math.cos(a)*20,GY-50+Math.sin(a)*20);x.lineTo(f.x-G.cam+Math.cos(a)*(60+G.freeze*3),GY-50+Math.sin(a)*(60+G.freeze*3));x.stroke()}}
-    for(const f of G.p){const k=(1-Math.min(.55,f.y/150))*(f.st==='crouch'||f.crB||(f.mv&&f.mv.cr&&f.st==='attack')?1.25:f.st==='dashF'||f.st==='dashB'?1.35:1),rw=Math.round(15*f.c.body.w*k),cx=Math.round(f.x-G.cam);x.fillStyle='rgba(8,6,24,.45)';x.fillRect(cx-rw,GY+1,rw*2,3);x.fillRect(cx-rw+3,GY,rw*2-6,1);x.fillRect(cx-rw+3,GY+4,rw*2-6,1)}
+    for(const f of G.p){const k=(1-Math.min(.55,f.y/150))*(f.st==='crouch'||f.crB||(f.mv&&f.mv.cr&&f.st==='attack')?1.25:f.st==='dashF'||f.st==='dashB'?1.35:1),rw=Math.round(15*f.c.body.w*k),cx=Math.round(f.x-G.cam);x.fillStyle='rgba(8,6,24,.45)';if(sheet2Of(f)){x.beginPath();x.ellipse(cx,GY+2.5,rw*1.25,3.6,0,0,6.3);x.fill();x.fillStyle='rgba(8,6,24,.3)';x.beginPath();x.ellipse(cx,GY+2.5,rw*.8,2.2,0,0,6.3);x.fill();continue}x.fillRect(cx-rw,GY+1,rw*2,3);x.fillRect(cx-rw+3,GY,rw*2-6,1);x.fillRect(cx-rw+3,GY+4,rw*2-6,1)}
     const order=G.p[0].st==='attack'?[1,0]:[0,1];for(const i of order)drawFighter(G.p[i]);
     for(const pr of G.proj){const px=pr.x-G.cam,py=GY-pr.y,r=pr.big?13:7;if(pr.aegis){const X=Math.round(px),a=pr.life-pr.f<24?(pr.life-pr.f)/24:Math.min(1,pr.f/8);x.globalAlpha=a;x.fillStyle='#6b4a2a';x.fillRect(X-8,GY-88,16,86);x.fillStyle=pr.cool>8?'#fff':'#eef4ff';x.fillRect(X-6,GY-86,12,82);x.fillStyle='#2f4fd0';for(let i=0;i<9;i++)x.fillRect(X-4,GY-82+i*9+((pr.f>>2)+i)%3,4+((i*5+(pr.f>>3))%5),1);x.fillStyle='#e5484d';x.fillRect(X-4,GY-12,8,1);x.fillStyle='rgba(159,216,255,.35)';x.fillRect(X-11,GY-90,22,90);x.globalAlpha=1;continue}if(!pr.sup){const d=sign(pr.vx),X=Math.round(px),Y=Math.round(py),t=pr.f,big=pr.ex?2:0,disc=(cx,cy,r,col)=>{x.fillStyle=col;x.beginPath();x.arc(cx,cy,r,0,7);x.fill()};
         /* every fighter throws a different projectile */
@@ -852,6 +962,6 @@ function simulate(o){const cfg={p1:{ch:o.a||'ace',sa:o.sa1||0,pal:0},p2:{ch:o.b|
   for(let i=0;i<(o.frames||6000)&&!G.over;i++){const i1=o.in1?o.in1(G,i):aiInput(G,A[0],G.p[0],G.p[1]),i2=o.in2?o.in2(G,i):aiInput(G,A[1],G.p[1],G.p[0]);step(G,[i1,i2]);for(const s of G.snd){if(s==='parry')ev.parry++;if(s==='block')ev.block++;if(s==='hit'||s==='heavy')ev.hit++;if(s==='super')ev.super++;if(s==='ko')ev.ko++;if(s==='dizzy')ev.dizzy++;if(s==='whoosh')ev.proj++;if(s==='grab')ev.throws++}
     for(const f of G.p){ev.maxCombo=Math.max(ev.maxCombo,f.combo);if(!isFinite(f.x)||!isFinite(f.y)||!isFinite(f.hp))throw new Error('NaN in fighter state at frame '+i)}ev.frames=i+1}
   return{ev,over:G.over,G}}
-const API={sheetURL,mount,simulate,ready,cellPose,AIR_CELLS,POSE,CHARS,newGame,step,ASSETS,SPRITE_ROWS,SPRITE_ANIMS,exportSheet,downloadSheet,U,D,L,R,LP,MP,HP,LK,MK,HK,W,H};
+const API={keySheet,load2D,pose2D,RES,sheetURL,mount,simulate,ready,cellPose,AIR_CELLS,POSE,CHARS,newGame,step,ASSETS,SPRITE_ROWS,SPRITE_ANIMS,exportSheet,downloadSheet,U,D,L,R,LP,MP,HP,LK,MK,HK,W,H};
 if(typeof window!=='undefined')window.PMFight=API;if(typeof module!=='undefined')module.exports=API;
 })();
