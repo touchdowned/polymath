@@ -33,7 +33,7 @@ DESIGN = {
                   hair='swept', outfit=['tank', 'shorts', 'tapehands', 'tapeshins', 'sash']),
     'coach': dict(shoulder=2.45, mass=1.22, chest=1.18, waist=0.95, hip=1.0, neck=1.15, arm=1.15, thigh=1.12, legs=4.2, heads=7.8,
                   hair='crop', outfit=['undershirt', 'coat', 'pants', 'gauntlets', 'boots', 'collar']),
-    'tank':  dict(shoulder=2.95, mass=1.6, chest=1.45, waist=1.35, hip=1.3, neck=1.6, arm=1.45, thigh=1.45, legs=3.95, heads=8.0,
+    'tank':  dict(shoulder=2.95, mass=1.45, chest=1.45, waist=1.35, hip=1.3, neck=1.6, arm=1.45, thigh=1.45, legs=3.95, heads=8.0,
                   hair='beard', outfit=['singlet', 'cuffs', 'boots2', 'liftbelt', 'chain']),
 }
 HAIRCOL = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22'}
@@ -189,9 +189,12 @@ def build_body_mesh(B, rig):
     for sd in ('R', 'L'):
         along('uarm.' + sd, 0.55, (0, 0.13, 0), (0.25 * a, 0.28 * a, 0.5))          # biceps
         along('uarm.' + sd, 0.45, (0, -0.12, 0), (0.23 * a, 0.24 * a, 0.58))        # triceps
-        along('uarm.' + sd, 0.98, (0, 0, 0), (0.16, 0.16, 0.18))                     # elbow
+        j = max(1.0, a * 0.8)   # joints thicken with the muscles so big arms stay one limb, not a string of balloons
+        along('uarm.' + sd, 0.98, (0, 0, 0), (0.16 * j, 0.16 * j, 0.2 * j))                     # elbow
+        along('uarm.' + sd, 0.8, (0, 0, 0), (0.19 * j, 0.19 * j, 0.3))                         # lower upper arm
         along('farm.' + sd, 0.28, (0, 0.02, 0), (0.23 * a, 0.22 * a, 0.45))          # forearm muscle
-        along('farm.' + sd, 0.78, (0, 0, 0), (0.14, 0.13, 0.32))                     # wrist end
+        along('farm.' + sd, 0.78, (0, 0, 0), (0.14 * j, 0.13 * j, 0.32))                     # wrist end
+        along('farm.' + sd, 0.05, (0, 0, 0), (0.17 * j, 0.17 * j, 0.22))                       # below the elbow
         along('hand.' + sd, 0.42, (0, 0.03, 0), (0.17, 0.22, 0.26), stiff=2.5)      # fist
         along('hand.' + sd, 0.55, (0, 0.17, 0), (0.15, 0.08, 0.2), stiff=3)         # knuckles
     # legs
@@ -201,10 +204,11 @@ def build_body_mesh(B, rig):
         along('thigh.' + sd, 0.8, (-sx * 0.1, 0.1, 0), (0.2 * t, 0.2 * t, 0.28))    # inner quad above the knee
         along('thigh.' + sd, 0.45, (0, -0.12, 0), (0.27 * t, 0.26 * t, 0.8))         # hamstrings
         along('thigh.' + sd, 0.22, (-sx * 0.12, 0, 0), (0.2 * t, 0.24, 0.42))      # adductors
-        along('thigh.' + sd, 1.0, (0, 0.03, 0), (0.2, 0.22, 0.22))                   # knee
+        kj = max(1.0, t * 0.8)
+        along('thigh.' + sd, 1.0, (0, 0.03, 0), (0.2 * kj, 0.22 * kj, 0.24))                   # knee
         along('shin.' + sd, 0.3, (0, -0.12, 0), (0.23 * t, 0.26 * t, 0.5))          # calf
         along('shin.' + sd, 0.42, (0, 0.06, 0), (0.15, 0.15, 0.6))                   # shin front
-        along('shin.' + sd, 0.7, (0, -0.02, 0), (0.15, 0.16, 0.32))                  # lower shin
+        along('shin.' + sd, 0.7, (0, -0.02, 0), (0.15 * kj, 0.16 * kj, 0.32))                  # lower shin
         along('shin.' + sd, 0.93, (0, 0, 0), (0.14, 0.16, 0.18))                     # ankle
         f = EB['foot.' + sd]
         an = f.head_local
@@ -355,8 +359,8 @@ def dress(B, body, rig):
                          and not (co.y > 0.2 * u and abs(co.x) < 0.04 * u + 0.35 * u * max(0, (co.z - z['chest'] + 0.6 * u) / (1.2 * u))),
                          0.35, REG['top'], folds=0.25))
     if 'tank' in O:      # athletic tank top
-        out.append(shell(body, 'tanktop', lambda i, co, b: b.split('.')[0] in ('pelvis', 'spine1', 'chest') and z['waist'] - 0.3 * u < co.z < z['shoulder'] + 0.1 * u
-                         and not (co.z > z['chest'] + 0.3 * u and abs(co.x) > 0.5 * u), 0.22, REG['top']))
+        out.append(shell(body, 'tanktop', lambda i, co, b: b.split('.')[0] in ('pelvis', 'spine1', 'chest', 'clav', 'thigh') and z['hip'] + 0.25 * u < co.z < z['shoulder'] + 0.15 * u
+                         and abs(co.x) < B.sh - 0.05 * u and not (co.z > z['chest'] + 0.3 * u and abs(co.x) > 0.48 * u), 0.22, REG['top']))
     if 'undershirt' in O:
         out.append(shell(body, 'undershirt', lambda i, co, b: (b.split('.')[0] in torso) and z['waist'] - 0.3 * u < co.z < z['neck'] + 0.1 * u, 0.18, REG['top2']))
     if 'coat' in O:      # long open coat: sleeves to the forearm, skirt to the knee, open down the front
@@ -369,7 +373,7 @@ def dress(B, body, rig):
             if nm in ('uarm',):
                 return True
             if nm == 'farm':
-                return t_on('farm.' + sideb(b), co) < 0.45
+                return t_on('farm.' + sideb(b), co) < 0.12
             if nm == 'thigh':
                 return t_on('thigh.' + sideb(b), co) < 0.72
             return False
@@ -419,7 +423,7 @@ def dress(B, body, rig):
             fb = EB['farm.' + sd]
             for tt in (0.45, 0.8):
                 p = fb.head_local.lerp(fb.tail_local, tt)
-                ring('glow.' + sd + str(tt), p, fb.tail_local - fb.head_local, 0.27 * u * D['arm'], 0.08 * u, REG['glow'], rig, 'farm.' + sd)
+                ring('glow.' + sd + str(tt), p, fb.tail_local - fb.head_local, 0.3 * u * D['arm'], 0.1 * u, REG['glow'], rig, 'farm.' + sd, flat=1.4)
         if 'cuffs' in O:       # wrist cuffs with studs
             fb = EB['farm.' + sd]
             p = fb.head_local.lerp(fb.tail_local, 0.78)
@@ -870,7 +874,7 @@ def portrait(ch, size=64):
     bpy.context.view_layer.update()
     M = STATE['rig'].matrix_world
     neck = M @ STATE['rig'].pose.bones['head'].head
-    sc.camera.location = (neck.x + 0.1 * B.u, -400, neck.z + 0.25 * B.u)
+    sc.camera.location = (neck.x + 0.1 * B.u, -400, neck.z + 0.42 * B.u)
     sc.camera.data.ortho_scale = 2.2 * B.u * (1.15 if ch == 'tank' else 1.0)
     sc.render.resolution_x = sc.render.resolution_y = size * SS
     tmp = os.path.join(ROOT, 'out', '_cell.png')

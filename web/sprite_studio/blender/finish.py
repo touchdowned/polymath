@@ -17,17 +17,17 @@ HEADS = {'ace': 'head_boss.png', 'jab': 'head_speed.png', 'tank': 'head_stumper.
 
 def indexed(im):
     """Store as a small palette PNG with index 255 transparent."""
-    a = im.getchannel('A')
+    import numpy as np
+    a = np.array(im.getchannel('A'))
     q = im.convert('RGB').quantize(colors=255, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-    px = q.load()
-    al = a.load()
-    for y in range(im.height):
-        for x in range(im.width):
-            if al[x, y] == 0:
-                px[x, y] = 255
-    pal = q.getpalette()[:255 * 3] + [255, 0, 255]
-    q.putpalette(pal)
-    return q
+    idx = np.array(q)
+    idx[a == 0] = 255
+    out = Image.fromarray(idx.astype(np.uint8), 'P')
+    pal = (q.getpalette() or [])[:255 * 3]
+    pal += [0] * (255 * 3 - len(pal))
+    out.putpalette(pal + [255, 0, 255])
+    out.info['transparency'] = 255
+    return out
 
 
 def main(ch, src):
@@ -35,7 +35,7 @@ def main(ch, src):
     idimg = Image.open(os.path.join(src, ch + '_id.png'))
     for k, name in enumerate([ch + '_sprites.png', ch + '_sprites_2.png', ch + '_sprites_3.png']):
         im, bad = colour(idimg, ch, pals[k])
-        indexed(im).save(os.path.join(ASSET, name), transparency=255, optimize=True)
+        indexed(im).save(os.path.join(ASSET, name), transparency=255)
         print(name, 'unclassified', bad, os.path.getsize(os.path.join(ASSET, name)) // 1024, 'KB')
     pid = os.path.join(src, ch + '_portrait_id.png')
     if os.path.exists(pid):
