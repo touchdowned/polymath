@@ -60,9 +60,9 @@ DESIGN = {
                   hair='crop', outfit=['undershirt', 'coat', 'pants', 'gauntlets', 'boots', 'collar']),
     # Eumenes: a general-scholar. Sleeveless tunic, leather strip skirt, chest harness, one bronze shoulder guard, greaves.
     'eum':   dict(shoulder=2.35, mass=1.18, chest=1.12, waist=0.93, hip=1.0, neck=1.1, arm=1.12, thigh=1.1, legs=4.1, heads=7.8,
-                  hair='short', outfit=['tunic', 'pteruges', 'harness', 'pauldron', 'knucklewraps', 'greaves', 'sandals']),
+                  hair='short', outfit=['tunic', 'pteruges', 'harness', 'pauldron', 'knucklewraps', 'greaves', 'sandals', 'cloak']),
     'tank':  dict(shoulder=2.95, mass=1.45, chest=1.45, waist=1.35, hip=1.3, neck=1.6, arm=1.45, thigh=1.45, legs=3.95, heads=8.0,
-                  hair='beard', outfit=['singlet', 'cuffs', 'boots2', 'liftbelt', 'chain']),
+                  hair='crest', head=1.35, traps=1.0, outfit=['singlet', 'cuffs', 'boots2', 'liftbelt', 'chain']),
 }
 HAIRCOL = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22', 'eum': '#3a2a1c'}
 if 'eum' not in CELLS['chars']:   # until the game has his move data, Eumenes borrows Boss's frames at his own size
@@ -203,17 +203,38 @@ def build_body_mesh(B, rig):
         for row in range(3):
             for sx in (1, -1):
                 blob(V(sx * 0.15 * u, 0.4 * u * w, z['waist'] - 0.15 * u + row * 0.27 * u), U(0.13, 0.09, 0.11), stiff=3)
-    # neck and head
-    blob(V(0, 0.0, (z['neck'] + z['chin']) / 2), U(0.27 * D['neck'], 0.27 * D['neck'], 0.34))
-    hz = z['chin'] + 0.45 * u
-    blob(V(0, -0.04 * u, hz + 0.08 * u), U(0.38, 0.45, 0.43))                                              # cranium
-    blob(V(0, 0.12 * u, z['chin'] + 0.2 * u), U(0.29, 0.31, 0.24))                                         # jaw
-    blob(V(0, 0.3 * u, z['chin'] + 0.08 * u), U(0.11, 0.09, 0.1))                                          # chin
-    blob(V(0, 0.42 * u, hz - 0.06 * u), U(0.055, 0.08, 0.12), stiff=3)                                      # nose
-    blob(V(0, 0.33 * u, hz + 0.12 * u), U(0.3, 0.08, 0.065), stiff=3)                                      # brow
+    # neck and head. `hs` scales the whole head about the chin; `traps` builds the slope from the shoulders up to the ears
+    hs, tr = D.get('head', 1.0), D.get('traps', 0.35)
+    uh = u * hs
+    UH = lambda *a: [x * uh for x in a]
+    chin = z['chin']
+    blob(V(0, 0.0, (z['neck'] + chin) / 2), U(0.27 * D['neck'], 0.27 * D['neck'], 0.34))
     for sx in (1, -1):
-        blob(V(sx * 0.37 * u, -0.04 * u, hz - 0.02 * u), U(0.05, 0.09, 0.13), stiff=3)                     # ears
-        blob(V(sx * 0.2 * u, 0.26 * u, hz - 0.1 * u), U(0.11, 0.09, 0.09), stiff=3)                        # cheekbones
+        blob(V(sx * 0.36 * u * D['neck'], -0.1 * u, z['shoulder'] + (0.1 + 0.28 * tr) * u), U(0.3 + 0.3 * tr, 0.26 + 0.14 * tr, 0.2 + 0.34 * tr))
+        if tr > 0.6:
+            blob(V(sx * 0.2 * u * D['neck'], -0.12 * u, chin + 0.1 * uh), U(0.3 * tr, 0.3 * tr, 0.4 * tr))
+    hz = chin + 0.45 * uh
+    blob(V(0, -0.04 * uh, hz + 0.08 * uh), UH(0.38, 0.45, 0.43))                                           # cranium
+    blob(V(0, 0.1 * uh, chin + 0.2 * uh), UH(0.3, 0.31, 0.24))                                             # jaw
+    blob(V(0, 0.3 * uh, chin + 0.07 * uh), UH(0.13, 0.1, 0.1), stiff=3)                                    # chin
+    blob(V(0, 0.4 * uh, hz - 0.01 * uh), UH(0.045, 0.07, 0.13), stiff=3)                                   # nose bridge
+    blob(V(0, 0.45 * uh, hz - 0.12 * uh), UH(0.06, 0.07, 0.05), stiff=3)                                   # nose tip
+    blob(V(0, 0.34 * uh, hz + 0.13 * uh), UH(0.31, 0.1, 0.07), stiff=3)                                    # brow ridge
+    blob(V(0, 0.37 * uh, chin + 0.2 * uh), UH(0.11, 0.06, 0.035), stiff=3)                                 # upper lip
+    blob(V(0, 0.36 * uh, chin + 0.13 * uh), UH(0.09, 0.06, 0.035), stiff=3)                                # lower lip
+    for sx in (1, -1):
+        blob(V(sx * 0.37 * uh, -0.04 * uh, hz - 0.02 * uh), UH(0.05, 0.09, 0.13), stiff=3)                 # ears
+        blob(V(sx * 0.22 * uh, 0.25 * uh, hz - 0.1 * uh), UH(0.12, 0.1, 0.08), stiff=3)                    # cheekbones
+        blob(V(sx * 0.24 * uh, 0.08 * uh, chin + 0.12 * uh), UH(0.1, 0.14, 0.12), stiff=3)                 # jaw corners
+        blob(V(sx * 0.055 * uh, 0.42 * uh, hz - 0.14 * uh), UH(0.035, 0.04, 0.035), stiff=3)               # nostril wings
+        if K > 1:   # deep-set eyes: sockets carved under the brow, and the hollow of the cheek
+            e = blob(V(sx * 0.16 * uh, 0.43 * uh, hz + 0.01 * uh), UH(0.1, 0.07, 0.055), stiff=1.5)
+            e.use_negative = True
+            e = blob(V(sx * 0.25 * uh, 0.3 * uh, chin + 0.22 * uh), UH(0.04, 0.06, 0.1), stiff=1.2)
+            e.use_negative = True
+    if K > 1:
+        e = blob(V(0, 0.44 * uh, chin + 0.165 * uh), UH(0.1, 0.05, 0.012), stiff=1.5)                      # the line of the mouth
+        e.use_negative = True
     # arms
     a = D['arm'] * m
     for sd in ('R', 'L'):
@@ -225,8 +246,11 @@ def build_body_mesh(B, rig):
         along('farm.' + sd, 0.28, (0, 0.02, 0), (0.23 * a, 0.22 * a, 0.45))          # forearm muscle
         along('farm.' + sd, 0.78, (0, 0, 0), (0.14 * j, 0.13 * j, 0.32))                     # wrist end
         along('farm.' + sd, 0.05, (0, 0, 0), (0.17 * j, 0.17 * j, 0.22))                       # below the elbow
-        along('hand.' + sd, 0.42, (0, 0.03, 0), (0.17, 0.22, 0.26), stiff=2.5)      # fist
-        along('hand.' + sd, 0.55, (0, 0.17, 0), (0.15, 0.08, 0.2), stiff=3)         # knuckles
+        if K > 1:
+            along('hand.' + sd, 0.3, (0, 0, 0), (0.12 * j, 0.15 * j, 0.2), stiff=2.5)   # heel of the hand; fingers are modelled separately
+        else:
+            along('hand.' + sd, 0.42, (0, 0.03, 0), (0.17, 0.22, 0.26), stiff=2.5)      # fist
+            along('hand.' + sd, 0.55, (0, 0.17, 0), (0.15, 0.08, 0.2), stiff=3)         # knuckles
     # legs
     t = D['thigh'] * m ** 0.5
     for sd, sx in (('R', 1), ('L', -1)):
@@ -401,6 +425,98 @@ def cone(name, base, tip, r, region, rig, bone):
     return ob
 
 
+def hands_and_feet(B, rig):
+    """Closed fists with a palm, four curled fingers, knuckles and a thumb locked across them; toes, soles and toe caps."""
+    u, D, O = B.u, B.d, B.d['outfit']
+    EB = {b.name: b for b in rig.data.bones}
+    g = 1.5 * min(1.22, max(1.0, D['arm'] * D['mass'] * 0.78))   # fists drawn large, arcade style; big fighters have bigger ones
+    wrapped = any(k in O for k in ('tapehands', 'knucklewraps', 'wraps'))
+    for sd, sx in (('R', 1), ('L', -1)):
+        hb = EB['hand.' + sd]
+        wr = hb.head_local
+        d = (hb.tail_local - hb.head_local).normalized()
+        s = (Vector((0, 1, 0)) - d * d.y).normalized()         # along the knuckle row (front to back when the arm hangs)
+        pn = d.cross(s) * sx                                    # palm side
+        if pn.x * sx > 0:
+            pn = -pn
+        pn.normalize()
+        E = lambda nm, c, h, ax, reg=REG['skin']: ellipsoid(nm + '.' + sd, c, [x * u * g for x in h], reg, rig, 'hand.' + sd, axis=ax)
+        kn = wr + d * 0.5 * u * g
+        E('palm', wr + d * 0.27 * u * g + pn * 0.02 * u * g, (0.2, 0.1, 0.24), _frame(s, pn, d), REG['accent'] if wrapped else REG['skin'])
+        for i in range(4):
+            off = s * (i - 1.5) * 0.098 * u * g
+            ln = (1.0, 1.06, 1.0, 0.88)[i]
+            E('knuckle%d' % i, kn + off - pn * 0.02 * u * g, (0.055, 0.055, 0.055), None)
+            E('fingA%d' % i, kn + off + pn * 0.085 * u * g * ln + d * 0.02 * u * g, (0.05, 0.05, 0.11 * ln), pn)
+            E('fingB%d' % i, kn + off + pn * 0.17 * u * g * ln - d * 0.07 * u * g, (0.047, 0.047, 0.095), d)
+            E('fingC%d' % i, kn + off + pn * 0.12 * u * g * ln - d * 0.13 * u * g, (0.042, 0.042, 0.06), pn)
+        E('thumbA', wr + d * 0.22 * u * g + s * 0.19 * u * g + pn * 0.08 * u * g, (0.065, 0.065, 0.13), d + pn * 0.6 + s * 0.3)
+        E('thumbB', kn + s * 0.06 * u * g + pn * 0.2 * u * g - d * 0.04 * u * g, (0.055, 0.055, 0.12), -s + d * 0.15)
+        if 'knucklewraps' in O:    # a brass band across the knuckles
+            ellipsoid('kband.' + sd, kn - pn * 0.03 * u * g + d * 0.02 * u * g, (0.045 * u * g, 0.045 * u * g, 0.21 * u * g), REG['metal'], rig, 'hand.' + sd, axis=s)
+        # feet
+        fb, tb = EB['foot.' + sd], EB['toe.' + sd]
+        an = fb.head_local
+        boots = any(k in O for k in ('boots', 'boots2', 'shoes'))
+        if boots:
+            reg = REG['sole']
+            ellipsoid('sole.' + sd, an + V(0, 0.34 * u, -0.33 * u), (0.21 * u, 0.6 * u, 0.06 * u), reg, rig, 'foot.' + sd)
+            ellipsoid('heel.' + sd, an + V(0, -0.12 * u, -0.31 * u), (0.19 * u, 0.18 * u, 0.09 * u), reg, rig, 'foot.' + sd)
+            if 'shoes' not in O:
+                ellipsoid('toecap.' + sd, an + V(0, 0.84 * u, -0.24 * u), (0.2 * u, 0.2 * u, 0.13 * u), REG['metal'] if 'boots2' in O else REG['dark'], rig, 'toe.' + sd)
+        else:
+            for i in range(5):     # big toe on the inside
+                w = (0.07, 0.055, 0.05, 0.047, 0.042)[i]
+                x = -sx * (0.13 - i * 0.068) * u
+                ellipsoid('toe%d.%s' % (i, sd), an + V(x, (0.98 - 0.035 * i) * u, -0.29 * u), (w * u, 0.11 * u, w * 0.85 * u), REG['skin'], rig, 'toe.' + sd)
+                ellipsoid('toej%d.%s' % (i, sd), an + V(x, (0.84 - 0.03 * i) * u, -0.25 * u), (w * 0.9 * u, 0.07 * u, w * 0.9 * u), REG['skin'], rig, 'toe.' + sd)
+            ellipsoid('anklebone.' + sd, an + V(sx * 0.13 * u, -0.02 * u, 0.0), (0.05 * u, 0.06 * u, 0.06 * u), REG['skin'], rig, 'shin.' + sd)
+
+
+def _frame(xa, ya, za):
+    """An axis for ellipsoid(): we only orient the long (Z) axis, so return it."""
+    return za
+
+
+def cloak(B, rig):
+    """A torn war cloak pinned at the far shoulder, falling down the back to the knee."""
+    u, z = B.u, B.z
+    nx, nz = 12, 16
+    bm = bmesh.new()
+    grid = []
+    for ix in range(nx + 1):
+        col = []
+        fx = ix / nx
+        ragged = 0.25 * u * math.sin(ix * 2.3) + 0.18 * u * math.sin(ix * 5.1)
+        for iz in range(nz + 1):
+            fz = iz / nz
+            x = (-1.25 + 1.35 * fx) * u * B.d['shoulder'] / 2.3
+            zz = z['shoulder'] + 0.32 * u - fz * (z['shoulder'] - z['knee'] + 0.2 * u + ragged)
+            y = -0.42 * u * B.d['chest'] - 0.32 * u * math.sin(fz * 2.2) - 0.07 * u * math.sin(fx * 9 + fz * 3) * (0.3 + fz)
+            if fz < 0.12:
+                y += 0.5 * u * (0.12 - fz) / 0.12            # folds forward over the shoulder
+            col.append(bm.verts.new((x, y, zz)))
+        grid.append(col)
+    for ix in range(nx):
+        for iz in range(nz):
+            bm.faces.new((grid[ix][iz], grid[ix + 1][iz], grid[ix + 1][iz + 1], grid[ix][iz + 1]))
+    me = bpy.data.meshes.new('cloak')
+    bm.to_mesh(me)
+    bm.free()
+    ob = link(bpy.data.objects.new('cloak', me))
+    ob.data.materials.append(material(REG['top']))
+    ob.data.materials.append(material(REG['metal']))
+    for p in ob.data.polygons:                                # a gold border down both edges and along the hem
+        c = p.center
+        p.material_index = 1 if (p.index // nz in (0, nx - 1) or p.index % nz == nz - 1) else 0
+        p.use_smooth = True
+    sol = ob.modifiers.new('thick', 'SOLIDIFY')
+    sol.thickness = 0.35
+    bind_to_bone(ob, rig, 'chest')
+    ellipsoid('brooch', (-0.75 * u * B.d['shoulder'] / 2.3 * 1.0, 0.18 * u, z['shoulder'] + 0.3 * u), (0.14 * u, 0.1 * u, 0.14 * u), REG['metal'], rig, 'chest')
+    return ob
+
+
 def dress(B, body, rig):
     u, z, D = B.u, B.z, B.d
     O = D['outfit']
@@ -523,7 +639,8 @@ def dress(B, body, rig):
                 ax = (fb.tail_local - fb.head_local).normalized()
                 q = ax.orthogonal().normalized()
                 q2 = ax.cross(q)
-                ellipsoid('stud.' + sd + str(k), p + (q * math.cos(ang) + q2 * math.sin(ang)) * 0.36 * u * D['arm'], (0.06 * u,) * 3, REG['metal'], rig, 'farm.' + sd)
+                r0 = (q * math.cos(ang) + q2 * math.sin(ang))
+                cone('spike.' + sd + str(k), p + r0 * 0.33 * u * D['arm'], p + r0 * 0.6 * u * D['arm'], 0.07 * u, REG['metal'], rig, 'farm.' + sd)
         if 'knucklewraps' in O:
             out.append(shell(body, 'kwrap.' + sd, lambda i, co, b, sd=sd: b == 'hand.' + sd and t_on('hand.' + sd, co) < 0.85 or b == 'farm.' + sd and t_on('farm.' + sd, co) > 0.5,
                              0.18, REG['accent'], folds=0.2, fold_axis='X'))
@@ -534,7 +651,8 @@ def dress(B, body, rig):
             for tt in (0.25, 0.7):
                 ring('gstrap.' + sd + str(tt), sb.head_local.lerp(sb.tail_local, tt), sb.tail_local - sb.head_local, 0.24 * u * D['thigh'], 0.04 * u, REG['dark'], rig, 'shin.' + sd)
         if 'sandals' in O:
-            out.append(shell(body, 'sandal.' + sd, lambda i, co, b, sd=sd: b in ('foot.' + sd, 'toe.' + sd) and co.z < z['ankle'] - 0.12 * u, 0.2, REG['dark']))
+            ellipsoid('sandalsole.' + sd, EB['foot.' + sd].head_local + V(0, 0.4 * u, -0.34 * u), (0.21 * u, 0.68 * u, 0.05 * u), REG['dark'], rig, 'foot.' + sd)
+            ring('sstrap2.' + sd, EB['foot.' + sd].head_local + V(0, 0.5 * u, -0.22 * u), (0, 1, 0.2), 0.2 * u, 0.035 * u, REG['dark'], rig, 'foot.' + sd)
             ring('sstrap.' + sd, EB['foot.' + sd].head_local + V(0, 0.02 * u, 0.05 * u), (0, 0.3, 1), 0.2 * u, 0.04 * u, REG['dark'], rig, 'shin.' + sd)
         if 'shoes' in O:
             out.append(shell(body, 'shoe.' + sd, lambda i, co, b, sd=sd: b in ('foot.' + sd, 'toe.' + sd) or b == 'shin.' + sd and co.z < z['ankle'] + 0.1 * u, 0.18, REG['accent']))
@@ -559,6 +677,17 @@ def dress(B, body, rig):
             p = Vector((math.cos(ang) * 0.74 * u * D['waist'], math.sin(ang) * 0.74 * u * D['waist'] + 0.02 * u, z['waist'] - 0.42 * u - 0.12 * u * (1 + math.sin(ang))))
             ax = Vector((-math.sin(ang), math.cos(ang), 0)) if k % 2 == 0 else Vector((0, 0, 1))
             ring('link%d' % k, p, ax, 0.1 * u, 0.035 * u, REG['metal'], rig, 'pelvis', segs=10)
+    if 'chain' in O:     # and a length of it hangs loose down the lead thigh
+        for k in range(7):
+            p = Vector((0.72 * u * D['waist'], 0.22 * u, z['waist'] - 0.55 * u - k * 0.17 * u))
+            ring('hang%d' % k, p, Vector((0, 1, 0)) if k % 2 else Vector((1, 0, 0)), 0.1 * u, 0.035 * u, REG['metal'], rig, 'pelvis' if k < 2 else 'thigh.R', segs=10)
+    if 'gauntlets' in O: # six-sided rings of light that float around the forearms
+        for sd in ('R', 'L'):
+            fb = EB['farm.' + sd]
+            for tt, rr in ((0.35, 0.5), (0.8, 0.58)):
+                ring('hex.' + sd + str(tt), fb.head_local.lerp(fb.tail_local, tt), fb.tail_local - fb.head_local, rr * u * D['arm'], 0.035 * u, REG['glow'], rig, 'farm.' + sd, segs=6)
+    if 'cloak' in O:
+        cloak(B, rig)
     if 'collar' in O:    # standing coat collar
         ring('collar', (0, -0.02 * u, z['neck'] + 0.05 * u), (0, 0.25, 1), 0.36 * u * D['neck'], 0.1 * u, REG['top'], rig, 'chest', flat=3.0)
     if 'headband' in O:
@@ -575,12 +704,13 @@ def stripe(ob, B, region):
         ob.data.materials.append(material(region))
     for p in ob.data.polygons:
         c = p.center
-        band = int(math.floor((c.z + c.x * 0.6) / (0.42 * B.u)))
-        p.material_index = 1 if band % 3 == 0 else 0
+        band = int(math.floor((c.z + abs(c.x) * 0.9) / (0.3 * B.u)))   # chevrons pointing down the centre line
+        p.material_index = 1 if band % 2 == 0 else 0
 
 
 def face_and_hair(B, rig, ch):
-    u, z, D = B.u, B.z, B.d
+    z, D = B.z, B.d
+    u = B.u * D.get('head', 1.0)      # everything on the head is measured in head-sized units from the chin
     hz = z['chin'] + 0.45 * u
     # eyes and brows: small dark shapes set into the face
     for sx in (1, -1):
@@ -593,9 +723,9 @@ def face_and_hair(B, rig, ch):
     for sx in (1, -1):   # the corners of the mouth turn down
         ellipsoid('mouthc.%d' % sx, (sx * 0.1 * u, 0.345 * u, z['chin'] + 0.14 * u), (0.03 * u, 0.025 * u, 0.02 * u), REG['eye'], rig, 'head')
     if ch == 'eum':      # an old cut across the cheek
-        ellipsoid('scar', (0.2 * u, 0.33 * u, hz - 0.12 * u), (0.02 * u, 0.02 * u, 0.13 * u), REG['eye'], rig, 'head', axis=(0.5, 0, 1))
+        ellipsoid('scar', (0.17 * u, 0.4 * u, hz + 0.1 * u), (0.018 * u, 0.02 * u, 0.2 * u), REG['eye'], rig, 'head', axis=(0.35, 0, 1))
     style = D['hair']
-    top = z['headtop']
+    top = z['chin'] + 0.98 * u
 
     def cap(name, lo, back=0.0, h=0.06, front=0.32):
         # a skull cap of hair, sitting just over the cranium
@@ -628,6 +758,25 @@ def face_and_hair(B, rig, ch):
             base = Vector((math.sin(ang) * 0.32 * u, 0.25 * u - 0.05 * u * abs(ang), top - 0.18 * u))
             tip = base + Vector((math.sin(ang) * 0.2 * u, -0.75 * u, -0.05 * u - 0.12 * u * (k % 3)))
             cone('lock%d' % k, base, tip, 0.17 * u, REG['hair'], rig, 'head')
+    elif style == 'crop' and K > 1:   # combed straight back in long sharp strands
+        cap('hair', 0.0, h=0.03, front=0.3)
+        for k in range(13):
+            ang = (k / 12 - 0.5) * 2.6
+            base = Vector((math.sin(ang) * 0.34 * u, 0.3 * u - 0.16 * u * abs(ang), top - 0.12 * u - 0.1 * u * abs(ang)))
+            cone('strand%d' % k, base, base + Vector((math.sin(ang) * 0.12 * u, -0.85 * u - 0.1 * u * (k % 3), -0.12 * u + 0.1 * u * (k % 2))), 0.13 * u, REG['hair'], rig, 'head')
+        ellipsoid('goatee', (0, 0.33 * u, z['chin'] + 0.03 * u), (0.09 * u, 0.06 * u, 0.14 * u), REG['hair'], rig, 'head')
+    elif style == 'crest':            # shaved sides, a tall jagged crest front to back, a forked braided beard
+        for k in range(12):
+            t = k / 11
+            base = Vector((0, (0.32 - 0.85 * t) * u, top - 0.08 * u - 0.5 * u * t * t))
+            hgt = (0.5 + 0.28 * math.sin(k * 1.9) + 0.25 * (1 - abs(t - 0.4))) * u
+            cone('crest%d' % k, base, base + Vector((0.08 * u * math.sin(k * 3.1), (0.12 - 0.5 * t) * u, hgt)), 0.17 * u, REG['hair'], rig, 'head')
+        ellipsoid('beardbase', (0, 0.2 * u, z['chin'] + 0.1 * u), (0.3 * u, 0.2 * u, 0.2 * u), REG['hair'], rig, 'head')
+        for sx in (1, -1):
+            for k in range(4):
+                ellipsoid('braid%d.%d' % (k, sx), (sx * (0.13 + 0.02 * k) * u, 0.3 * u, z['chin'] - (0.05 + 0.15 * k) * u), ((0.1 - 0.015 * k) * u,) * 3, REG['hair'], rig, 'head')
+            ellipsoid('braidring.%d' % sx, (sx * 0.2 * u, 0.3 * u, z['chin'] - 0.62 * u), (0.06 * u,) * 3, REG['metal'], rig, 'head')
+        ellipsoid('moustache', (0, 0.4 * u, z['chin'] + 0.25 * u), (0.17 * u, 0.05 * u, 0.045 * u), REG['hair'], rig, 'head')
     elif style == 'crop':
         cap('hair', 0.05, h=0.03, front=0.28)
         ellipsoid('goatee', (0, 0.31 * u, z['chin'] + 0.05 * u), (0.1 * u, 0.06 * u, 0.12 * u), REG['hair'], rig, 'head')
@@ -762,6 +911,8 @@ def setup_render(ch):
         # high-res pass: a second, finer pen draws the anatomy inside the figure (muscle ridges and valleys,
         # the soft contours where a form turns away, sharp creases), the lines a comic inker adds by hand
         ls.select_crease = False
+        fs.kr_derivative_epsilon = 0.0
+        fs.sphere_radius = 1.0
         fs.use_smoothness = True
         fs.use_suggestive_contours = True
         fs.use_ridges_and_valleys = False
@@ -778,7 +929,7 @@ def setup_render(ch):
         l2.select_suggestive_contour = True
         l2.select_ridge_valley = False     # too scratchy on sculpted forms
         l2.linestyle.use_length_min = True  # drop specks: only strokes long enough to read as a drawn line
-        l2.linestyle.length_min = 7.0 * K * SS
+        l2.linestyle.length_min = 2.5 * K * SS
         l2.linestyle.chaining = 'PLAIN'
         l2.linestyle.color = (0, 0, 0)
         l2.linestyle.thickness = SS * 0.9
@@ -878,6 +1029,8 @@ def build(ch):
     mat(body, REG['skin'])
     skin(body, rig)
     dress(B, body, rig)
+    if K > 1:
+        hands_and_feet(B, rig)
     face_and_hair(B, rig, ch)
     # one turn-table empty holds the whole fighter: it yaws them toward the camera and places them on the floor
     turn = link(bpy.data.objects.new('turn', None))
