@@ -44,6 +44,7 @@ STANCE = {
 }
 YAW = math.radians(40)                   # how far the fighter turns from profile toward the camera
 KEY = Vector((-0.85, -0.35, 0.85)).normalized()   # warm key light: upper left, in front
+HEAD_Y = 0.08                            # the skull rides forward of the neck's axis, in head heights
 RIM = Vector((0.85, 0.9, 0.45)).normalized()     # rim light: behind, right
 
 # material ids (red channel); colour.py maps them to each colourway
@@ -64,9 +65,11 @@ DESIGN = {
     'tank':  dict(shoulder=2.95, mass=1.45, chest=1.45, waist=1.35, hip=1.3, neck=1.6, arm=1.45, thigh=1.45, legs=3.95, heads=8.0,
                   hair='mane', head=1.3, traps=1.0, hands=('open', 'fist'), outfit=['singlet', 'cuffs', 'boots2', 'liftbelt', 'chain']),
 }
-HAIRCOL = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22', 'eum': '#3a2a1c'}
+DESIGN['base'] = dict(DESIGN['eum'], hair='short', hands=('fist', 'fist'), outfit=['shorts'])     # the bare template body: used to check hands and feet
+HAIRCOL = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22', 'eum': '#3a2a1c', 'base': '#2a2018'}
 if 'eum' not in CELLS['chars']:   # until the game has his move data, Eumenes borrows Boss's frames at his own size
     CELLS['chars']['eum'] = dict(body=dict(CELLS['chars']['ace']['body'], h=1.08), frame=[144, 144, 72, 136], frames=CELLS['chars']['ace']['frames'])
+CELLS['chars'].setdefault('base', CELLS['chars']['eum'])
 
 
 def V(*a): return Vector(a)
@@ -120,7 +123,7 @@ class Body:
         hip_z = self.leg_len
         self.z = dict(ankle=0.38 * u, knee=hip_z * 0.5 + 0.12 * u, hip=hip_z, pelvis=hip_z + 0.12 * u,
                       waist=hip_z + 0.75 * u, chest=hip_z + 1.65 * u, shoulder=hip_z + 2.05 * u, neck=hip_z + 2.3 * u)
-        top = self.H
+        top = self.H - (0.1 * u if K > 1 else 0)      # high-res figures carry the head a little lower: a shorter, stronger neck
         self.z['headtop'] = top
         self.z['chin'] = top - 0.98 * u
         self.z['neck'] = min(self.z['neck'], self.z['chin'] - 0.12 * u)
@@ -248,12 +251,16 @@ def build_body_mesh(B, rig):
     uh = u * hs
     UH = lambda *a: [x * uh for x in a]
     chin = z['chin']
-    nk = 1.08 if K > 1 else 1.0    # a fighter's neck: thick, but narrower than the jaw so the jawline shows
-    blob(V(0, -0.02 * u, (z['neck'] + chin) / 2 + 0.05 * u), U(0.27 * D['neck'] * nk, 0.28 * D['neck'] * nk, 0.42))
-    for sx in (1, -1):
-        blob(V(sx * 0.36 * u * D['neck'], -0.1 * u, z['shoulder'] + (0.1 + 0.28 * tr) * u), U(0.3 + 0.3 * tr, 0.26 + 0.14 * tr, 0.2 + 0.34 * tr))
-        if tr > 0.6:
-            blob(V(sx * 0.2 * u * D['neck'], -0.12 * u, chin + 0.1 * uh), U(0.3 * tr, 0.3 * tr, 0.4 * tr))
+    if K == 1:
+        blob(V(0, -0.02 * u, (z['neck'] + chin) / 2 + 0.05 * u), U(0.27 * D['neck'], 0.28 * D['neck'], 0.42))
+    else:
+        # the neck is a column that leans forward as it rises: wide where it leaves the shoulders, narrower than the jaw
+        # where it meets the skull, and set back so the chin and jaw overhang it
+        nw = 0.2 * D['neck'] ** 0.55                         # half-width under the jaw, in head heights
+        ny = (HEAD_Y - 0.17) * uh                            # its centre sits behind the ear
+        blob(V(0, ny, chin + 0.02 * uh), [nw * uh, nw * 1.05 * uh, 0.36 * uh])
+        blob(V(0, -0.07 * u, z['neck'] - 0.02 * u), U(0.25 * D['neck'] ** 0.8, 0.26 * D['neck'] ** 0.8, 0.3))
+        blob(V(0, ny + nw * 0.9 * uh, chin - 0.2 * uh), UH(0.05, 0.045, 0.07), stiff=3)      # the Adam's apple
     if K == 1:
         hz = chin + 0.45 * uh
         blob(V(0, -0.04 * uh, hz + 0.08 * uh), UH(0.38, 0.45, 0.43))                                           # cranium
@@ -280,10 +287,9 @@ def build_body_mesh(B, rig):
     else:
         # the head is sculpted separately (head_mesh); here just the base of the skull and the two neck muscles
         # that run from behind each ear down to the collar bones
-        blob(V(0, -0.1 * uh, chin + 0.34 * uh), UH(0.22, 0.24, 0.24))
         for sx in (1, -1):
-            a0, a1 = V(sx * 0.27 * uh, -0.08 * uh, chin + 0.28 * uh), V(sx * 0.1 * u, 0.2 * u, z['neck'] - 0.05 * u)
-            blob((a0 + a1) / 2, [0.085 * u * D['neck'], 0.085 * u * D['neck'], (a1 - a0).length / 2], a1 - a0, stiff=2.5)
+            a0, a1 = V(sx * 0.25 * uh, (HEAD_Y - 0.17) * uh, chin + 0.26 * uh), V(sx * 0.1 * u, 0.17 * u, z['neck'] - 0.08 * u)
+            blob((a0 + a1) / 2, [0.07 * u * D['neck'], 0.07 * u * D['neck'], (a1 - a0).length / 2], a1 - a0, stiff=2.5)
     # arms
     a = D['arm'] * m
     for sd in ('R', 'L'):
@@ -297,6 +303,9 @@ def build_body_mesh(B, rig):
         along('farm.' + sd, 0.05, (0, 0, 0), (0.17 * j, 0.17 * j, 0.22))                       # below the elbow
         if K > 1:
             along('hand.' + sd, 0.3, (0, 0, 0), (0.12 * j, 0.15 * j, 0.2), stiff=2.5)   # heel of the hand; fingers are modelled separately
+            hf = B.hand[sd]
+            for sg in (1, -1):                 # the two knobs of the wrist
+                blob(hf['wr'] - hf['d'] * 0.05 * hf['PL'] + hf['s'] * sg * 0.3 * hf['PL'] - hf['pn'] * 0.1 * hf['PL'], [0.09 * hf['PL']] * 3, stiff=3)
         else:
             along('hand.' + sd, 0.42, (0, 0.03, 0), (0.17, 0.22, 0.26), stiff=2.5)      # fist
             along('hand.' + sd, 0.55, (0, 0.17, 0), (0.15, 0.08, 0.2), stiff=3)         # knuckles
@@ -315,9 +324,25 @@ def build_body_mesh(B, rig):
         along('shin.' + sd, 0.93, (0, 0, 0), (0.14, 0.16, 0.18))                     # ankle
         f = EB['foot.' + sd]
         an = f.head_local
-        blob(an + V(0, -0.08 * u, -0.17 * u), U(0.15, 0.19, 0.17))                              # heel
-        blob(an + V(0, 0.36 * u, -0.2 * u), U(0.18, 0.44, 0.14))                                # foot
-        blob(an + V(0, 0.8 * u, -0.26 * u), U(0.17, 0.16, 0.09), stiff=3)                       # toes
+        if K == 1:
+            blob(an + V(0, -0.08 * u, -0.17 * u), U(0.15, 0.19, 0.17))                              # heel
+            blob(an + V(0, 0.36 * u, -0.2 * u), U(0.18, 0.44, 0.14))                                # foot
+            blob(an + V(0, 0.8 * u, -0.26 * u), U(0.17, 0.16, 0.09), stiff=3)                       # toes
+        else:
+            # a real foot: heel, the outer edge that carries the weight, the high instep running down from the ankle,
+            # and the ball. Nothing fills the inner side between heel and ball, so the arch is open.
+            booted = any(k in D['outfit'] for k in ('boots', 'boots2', 'shoes'))
+            blob(an + V(0, -0.1 * u, -0.21 * u), U(0.15, 0.19, 0.16))                               # heel
+            blob(an + V(sx * 0.075 * u, 0.26 * u, -0.305 * u), U(0.085, 0.36, 0.07))                # outer edge
+            blob(an + V(-sx * 0.01 * u, 0.24 * u, -0.15 * u), U(0.145, 0.105, 0.36), axis=(0, 0.9, -0.33))   # instep
+            blob(an + V(-sx * 0.03 * u, 0.58 * u, -0.3 * u), U(0.2, 0.14, 0.075))                   # ball of the foot
+            if not booted:
+                blob(an + V(sx * 0.15 * u, -0.03 * u, 0.0), U(0.055, 0.07, 0.075), stiff=3)         # outer ankle bone
+                blob(an + V(-sx * 0.14 * u, 0.0, 0.05 * u), U(0.05, 0.065, 0.07), stiff=3)          # inner ankle bone, a little higher
+                blob(an + V(0, -0.18 * u, 0.1 * u), U(0.05, 0.05, 0.22), stiff=3)                    # the tendon above the heel
+            if booted:
+                blob(an + V(0, 0.3 * u, -0.27 * u), U(0.17, 0.4, 0.09))                             # a boot has no arch
+                blob(an + V(0, 0.76 * u, -0.27 * u), U(0.18, 0.17, 0.1), stiff=3)                   # toe box
     if K > 1:
         # carve the lines an inker would draw: chest cleft, mid-line of the abs, under the pecs, between the arm and thigh muscles
         def cut(c, h, axis=None):
@@ -334,7 +359,6 @@ def build_body_mesh(B, rig):
             b = EB['thigh.' + sd]
             cut(b.head_local.lerp(b.tail_local, 0.5) + V(sx * 0.3 * u * t, 0.02 * u, 0), U(0.05, 0.035, 0.7), b.tail_local - b.head_local)
             cut(b.head_local.lerp(b.tail_local, 0.62) + V(sx * 0.1 * u, 0.36 * u * t, 0), U(0.035, 0.05, 0.5), b.tail_local - b.head_local)
-            cut(EB['foot.' + sd].head_local + V(-sx * 0.12 * u, 0.3 * u, -0.37 * u), U(0.13, 0.2, 0.075))      # the arch
     bpy.context.view_layer.update()
     # metaballs -> mesh -> clean voxel remesh -> smooth
     bpy.ops.object.select_all(action='DESELECT')
@@ -347,7 +371,7 @@ def build_body_mesh(B, rig):
     rm.mode = 'VOXEL'
     rm.voxel_size = max(0.3, 0.042 * u) * (0.55 if K > 1 else 1)
     sm = body.modifiers.new('smooth', 'SMOOTH')
-    sm.factor, sm.iterations = (0.5, 3) if K > 1 else (0.6, 4)
+    sm.factor, sm.iterations = (0.5, 7) if K > 1 else (0.6, 4)
     bpy.ops.object.modifier_apply(modifier='remesh')
     bpy.ops.object.modifier_apply(modifier='smooth')
     if K > 1:
@@ -421,14 +445,14 @@ def shell(body, name, keep, push, region, folds=0.0, fold_axis='Z', rig=None):
     return ob
 
 
-def ring(name, center, axis, radius, thick, region, rig, bone, segs=24, flat=1.0):
+def ring(name, center, axis, radius, thick, region, rig, bone, segs=24, flat=1.0, oval=(1.0, 1.0)):
     bpy.ops.mesh.primitive_torus_add(major_radius=radius, minor_radius=thick, major_segments=segs, minor_segments=8,
                                      location=center)
     ob = bpy.context.view_layer.objects.active
     ob.name = name
     ob.rotation_mode = 'QUATERNION'
     ob.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(Vector(axis).normalized())
-    ob.scale = (1, 1, flat)
+    ob.scale = (oval[0], oval[1], flat)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
     mat(ob, region)
     bind_to_bone(ob, rig, bone)
@@ -490,10 +514,92 @@ def oriented(name, center, half, X, Y, Z, region, rig, bone):
     return ob
 
 
-def hands_and_feet(B, rig):
-    """One anatomical hand per side, built straight on its finger bones (the pose curls it into a fist, a grab, a spear
-    hand or a palm strike); bare feet with five toes, or soled and toe-capped boots."""
-    u, D, O, z = B.u, B.d, B.d['outfit'], B.z
+def tube(name, centres, radii, X, Y, region, rig, wts, segs=14, squash=1.0, tip=0.9):
+    """One continuous skinned limb: rings of `segs` points round each centre (wide along X, `squash` times that along Y),
+    closed with a rounded tip. wts: per ring, {bone: weight}, so the tube bends smoothly at its joints."""
+    n = len(centres)
+    axis = (centres[-1] - centres[-2]).normalized()
+    cs, rs, ws = list(centres), list(radii), list(wts)
+    for a in (35, 62, 80):                       # round the tip off
+        ar = math.radians(a)
+        cs.append(centres[-1] + axis * radii[-1] * math.sin(ar) * tip)
+        rs.append(radii[-1] * math.cos(ar))
+        ws.append(wts[-1])
+    verts, faces = [], []
+    for c, r in zip(cs, rs):
+        for k in range(segs):
+            a = 2 * math.pi * k / segs
+            verts.append(c + X * (r * math.cos(a)) + Y * (r * squash * math.sin(a)))
+    for i in range(len(cs) - 1):
+        for k in range(segs):
+            a, b = i * segs + k, i * segs + (k + 1) % segs
+            faces.append((a, b, b + segs, a + segs))
+    pole = len(verts)
+    verts.append(centres[-1] + axis * radii[-1] * tip)
+    last = (len(cs) - 1) * segs
+    for k in range(segs):
+        faces.append((last + k, last + (k + 1) % segs, pole))
+    base = len(verts)
+    verts.append(cs[0].copy())
+    for k in range(segs):
+        faces.append(((k + 1) % segs, k, base))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata([tuple(v) for v in verts], [], faces)
+    me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
+    me.update()
+    ob = link(bpy.data.objects.new(name, me))
+    mat(ob, region)
+    ob.parent = rig
+    groups = {}
+    for i, w in enumerate(ws + [ws[-1], ws[0]]):
+        idx = list(range(i * segs, i * segs + segs)) if i < len(cs) else ([pole] if i == len(cs) else [base])
+        for bn, wt in w.items():
+            if wt <= 0:
+                continue
+            if bn not in groups:
+                groups[bn] = ob.vertex_groups.new(name=bn)
+            groups[bn].add(idx, wt, 'REPLACE')
+    md = ob.modifiers.new('rig', 'ARMATURE')
+    md.object = rig
+    return ob
+
+
+def organic(name, blobs, region, rig, bone, res):
+    """A small fused form (a palm, say): oriented ellipsoids (centre, half sizes, X, Y, Z axes) melted into one smooth mesh."""
+    mb = bpy.data.metaballs.new(name + '_mb')
+    mb.resolution = mb.render_resolution = res
+    mb.threshold = 0.6
+    ob = link(bpy.data.objects.new(name + '_mb', mb))
+    for c, half, X, Y, Z in blobs:
+        e = mb.elements.new()
+        e.type = 'ELLIPSOID'
+        e.co = c
+        e.radius = 2.0
+        e.stiffness = 2.0
+        e.size_x, e.size_y, e.size_z = [max(0.02, h / 1.13) for h in half]
+        e.rotation = Matrix((X.normalized(), Y.normalized(), Z.normalized())).transposed().to_quaternion()
+    bpy.context.view_layer.update()
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.convert(target='MESH')
+    ob = bpy.context.view_layer.objects.active
+    ob.name = name
+    sm = ob.modifiers.new('smooth', 'SMOOTH')
+    sm.factor, sm.iterations = 0.5, 2
+    bpy.ops.object.modifier_apply(modifier='smooth')
+    ob.data.polygons.foreach_set('use_smooth', [True] * len(ob.data.polygons))
+    ob.data.update()
+    mat(ob, region)
+    bind_to_bone(ob, rig, bone)
+    return ob
+
+
+def hands(B, rig):
+    """One anatomical hand per side, modelled open and straight on its finger bones: a fused palm (heel, the thumb's pad,
+    the edge under the little finger, the knuckle row), four tapered fingers and a thumb that bend as continuous skin.
+    The pose curls it into a fist, a grab, a spear hand or a palm strike."""
+    u, D, O = B.u, B.d, B.d['outfit']
     EB = {b.name: b for b in rig.data.bones}
     wrapped = any(k in O for k in ('tapehands', 'knucklewraps', 'wraps'))
     for sd, sx in (('R', 1), ('L', -1)):
@@ -501,61 +607,118 @@ def hands_and_feet(B, rig):
         d, s, pn, PL, wr = hf['d'], hf['s'], hf['pn'], hf['PL'], hf['wr']
         hand = 'hand.' + sd
         preg = REG['accent'] if wrapped else REG['skin']
-        # palm: wider than it is thick, slightly cupped; heel of the hand, the thumb's muscle pad and the edge under the little finger
-        oriented('H_palm.' + sd, wr + d * 0.52 * PL + pn * 0.02 * PL, (0.44 * PL, 0.17 * PL, 0.56 * PL), s, pn, d, preg, rig, hand)
-        oriented('H_heel.' + sd, wr + d * 0.12 * PL, (0.33 * PL, 0.18 * PL, 0.22 * PL), s, pn, d, preg, rig, hand)
-        oriented('H_thenar.' + sd, wr + d * 0.36 * PL + s * 0.26 * PL + pn * 0.11 * PL, (0.2 * PL, 0.15 * PL, 0.34 * PL), s, pn, d + s * 0.35, preg, rig, hand)
-        oriented('H_hypo.' + sd, wr + d * 0.42 * PL - s * 0.3 * PL + pn * 0.08 * PL, (0.13 * PL, 0.13 * PL, 0.36 * PL), s, pn, d, preg, rig, hand)
-        for nm in ('ulna', 'radius'):          # the wrist bones
-            sg = 1 if nm == 'radius' else -1
-            oriented('H_%s.%s' % (nm, sd), wr - d * 0.04 * PL + s * sg * 0.3 * PL - pn * 0.08 * PL, (0.09 * PL,) * 3, s, pn, d, REG['skin'], rig, 'farm.' + sd)
+        blobs = [(wr + d * 0.52 * PL + pn * 0.02 * PL, (0.43 * PL, 0.16 * PL, 0.56 * PL), s, pn, d),            # the flat of the palm
+                 (wr + d * 0.13 * PL, (0.32 * PL, 0.17 * PL, 0.22 * PL), s, pn, d),                             # heel of the hand
+                 (wr + d * 0.36 * PL + s * 0.25 * PL + pn * 0.1 * PL, (0.19 * PL, 0.14 * PL, 0.33 * PL), s, pn, d + s * 0.35),   # the thumb's pad
+                 (wr + d * 0.42 * PL - s * 0.29 * PL + pn * 0.07 * PL, (0.12 * PL, 0.12 * PL, 0.35 * PL), s, pn, d)]              # the outer edge
+        for i in range(4):                                     # the knuckle row along the back of the hand
+            wk = (1.0, 1.0, 0.95, 0.84)[i]
+            blobs.append((EB['f%d0.%s' % (i, sd)].head_local - pn * 0.07 * PL - d * 0.03 * PL, (0.1 * PL * wk, 0.085 * PL * wk, 0.12 * PL * wk), s, pn, d))
+        organic('H_palm.' + sd, blobs, preg, rig, hand, 0.035 * PL)
         for i in range(4):
-            w = (1.0, 1.0, 0.95, 0.84)[i]
-            kb = EB['f%d0.%s' % (i, sd)]
-            oriented('H_knuckle%d.%s' % (i, sd), kb.head_local - pn * 0.05 * PL, (0.115 * PL * w, 0.1 * PL * w, 0.115 * PL * w), s, pn, d, REG['skin'], rig, hand)
-            for k in range(3):
-                b = EB['f%d%d.%s' % (i, k, sd)]
-                ln = (b.tail_local - b.head_local).length
-                r = FINGER_R[k] * PL * w
-                oriented('H_f%d%d.%s' % (i, k, sd), (b.head_local + b.tail_local) / 2, (r, r * 0.92, ln * 0.72), s, pn, d, REG['skin'], rig, b.name)
-                oriented('H_j%d%d.%s' % (i, k, sd), b.head_local.copy(), (r * 1.0, r * 0.95, r * 1.0), s, pn, d, REG['skin'], rig, b.name)   # the joint
-            oriented('H_nail%d.%s' % (i, sd), b.tail_local - d * 0.06 * PL - pn * FINGER_R[2] * PL * w * 0.75, (FINGER_R[2] * PL * w * 0.7, 0.012 * PL, 0.075 * PL), s, pn, d, REG['white'], rig, b.name)
-        for k in range(3):
-            b = EB['th%d.%s' % (k, sd)]
-            td = (b.tail_local - b.head_local)
-            ln = td.length
-            r = (0.15, 0.115, 0.1)[k] * PL
-            side = td.cross(pn).normalized()
-            oriented('H_th%d.%s' % (k, sd), (b.head_local + b.tail_local) / 2, (r, r * 0.9, ln * 0.62), side, pn, td, REG['skin'], rig, b.name)
+            wk = (1.0, 1.0, 0.95, 0.84)[i]
+            bs = [EB['f%d%d.%s' % (i, k, sd)] for k in range(3)]
+            Ls = [(b.tail_local - b.head_local).length for b in bs]
+            Lt = sum(Ls)
+            base = bs[0].head_local
+            r0, r1 = FINGER_R[0] * PL * wk, 0.07 * PL * wk
+            j1, j2 = Ls[0], Ls[0] + Ls[1]
+            bw = 0.075 * PL
+            cs, rs, ws = [], [], []
+            nr = 26
+            for q in range(nr):
+                t = -0.12 * PL + (Lt - r1 * 0.85 + 0.12 * PL) * q / (nr - 1)
+                f = max(0.0, t) / Lt
+                r = (r0 + (r1 - r0) * f ** 1.15) * (1 + 0.09 * math.exp(-((t - j1) / (0.055 * PL)) ** 2) + 0.07 * math.exp(-((t - j2) / (0.05 * PL)) ** 2))
+                cs.append(base + d * t)
+                rs.append(r)
+                a0 = min(1.0, max(0.0, (t + bw) / (2 * bw)))                 # palm -> first bone, across the knuckle
+                a1 = min(1.0, max(0.0, (t - j1 + bw) / (2 * bw)))
+                a2 = min(1.0, max(0.0, (t - j2 + bw) / (2 * bw)))
+                ws.append({hand: 1 - a0, bs[0].name: a0 * (1 - a1), bs[1].name: a1 * (1 - a2), bs[2].name: a2})
+            tube('H_f%d.%s' % (i, sd), cs, rs, s, pn, REG['skin'], rig, ws, segs=14, squash=0.9, tip=0.85)
+            # the nail: a plate set into the back of the fingertip
+            oriented('H_nail%d.%s' % (i, sd), bs[2].tail_local - d * 0.085 * PL - pn * r1 * 0.72, (r1 * 0.72, 0.012 * PL, 0.07 * PL), s, pn, d, REG['skin'], rig, bs[2].name)
+        tb = [EB['th%d.%s' % (k, sd)] for k in range(3)]
+        td = (tb[0].tail_local - tb[0].head_local).normalized()
+        side = td.cross(pn).normalized()
+        Ls = [(b.tail_local - b.head_local).length for b in tb]
+        Lt = sum(Ls)
+        j1, j2, bw = Ls[0], Ls[0] + Ls[1], 0.07 * PL
+        cs, rs, ws = [], [], []
+        for q in range(24):
+            t = -0.1 * PL + (Lt - 0.08 * PL + 0.1 * PL) * q / 23
+            f = max(0.0, t) / Lt
+            r = (0.15 + (0.092 - 0.15) * f ** 0.9) * PL * (1 + 0.08 * math.exp(-((t - j2) / (0.06 * PL)) ** 2))
+            cs.append(tb[0].head_local + td * t)
+            rs.append(r)
+            a0 = min(1.0, max(0.0, (t + bw) / (2 * bw)))
+            a1 = min(1.0, max(0.0, (t - j1 + bw) / (2 * bw)))
+            a2 = min(1.0, max(0.0, (t - j2 + bw) / (2 * bw)))
+            ws.append({hand: 1 - a0, tb[0].name: a0 * (1 - a1), tb[1].name: a1 * (1 - a2), tb[2].name: a2})
+        tube('H_thumb.' + sd, cs, rs, side, pn, REG['skin'], rig, ws, segs=14, squash=0.9, tip=0.85)
+        oriented('H_thumbnail.' + sd, tb[2].tail_local - td * 0.1 * PL - pn * 0.07 * PL, (0.07 * PL, 0.012 * PL, 0.085 * PL), side, pn, td, REG['skin'], rig, tb[2].name)
         if 'knucklewraps' in O:                # a brass band strapped across the knuckles
-            oriented('H_kband.' + sd, wr + d * 0.86 * PL - pn * 0.12 * PL, (0.46 * PL, 0.05 * PL, 0.1 * PL), s, pn, d, REG['metal'], rig, hand)
-        mode = 'fist'
-        g = 1.0
-        # feet
-        fb, tb = EB['foot.' + sd], EB['toe.' + sd]
-        an = fb.head_local
-        s_ = s
-        boots = any(k in O for k in ('boots', 'boots2', 'shoes'))
-        if boots:
-            reg = REG['sole']
-            slab('sole.' + sd, an + V(0, 0.3 * u, -0.345 * u), (0.2 * u, 0.5 * u, 0.035 * u), reg, rig, 'foot.' + sd)       # flat sole
-            slab('solefront.' + sd, an + V(0, 0.88 * u, -0.345 * u), (0.19 * u, 0.14 * u, 0.035 * u), reg, rig, 'toe.' + sd)
-            slab('heel.' + sd, an + V(0, -0.1 * u, -0.3 * u), (0.19 * u, 0.15 * u, 0.08 * u), reg, rig, 'foot.' + sd)
-            for q in range(2):                 # creases where the boot folds at the ankle
-                ring('crease%d.%s' % (q, sd), an + V(0, 0.05 * u, (0.02 + 0.1 * q) * u), (0, 0.35, 1), 0.2 * u * D['thigh'] ** 0.5, 0.025 * u, REG['sole'], rig, 'shin.' + sd, segs=14)
+            oriented('H_kband.' + sd, wr + d * 0.86 * PL - pn * 0.13 * PL, (0.45 * PL, 0.045 * PL, 0.09 * PL), s, pn, d, REG['metal'], rig, hand)
+
+
+def sole_mesh(name, an, sx, u, thick, region, rig, bone, margin=0.0):
+    """A flat sole cut to the footprint: narrow round heel, wide at the ball, rounded toe."""
+    from mathutils import geometry
+    pts = []
+    for cx, cy, rx, ry in ((0.0, -0.1, 0.165, 0.17), (-sx * 0.02, 0.5, 0.21, 0.2), (-sx * 0.035, 0.8, 0.175, 0.17)):
+        for k in range(24):
+            a = 2 * math.pi * k / 24
+            pts.append(Vector((cx * u + (rx * u + margin) * math.cos(a), cy * u + (ry * u + margin) * math.sin(a))))
+    hull = [pts[i] for i in geometry.convex_hull_2d(pts)]
+    z0 = an.z - 0.38 * u                         # the ground
+    n = len(hull)
+    verts = [(an.x + p.x, an.y + p.y, z0) for p in hull] + [(an.x + p.x, an.y + p.y, z0 + thick) for p in hull]
+    faces = [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)] + [tuple(range(n - 1, -1, -1)), tuple(range(n, 2 * n))]
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.update()
+    ob = link(bpy.data.objects.new(name, me))
+    mat(ob, region)
+    bind_to_bone(ob, rig, bone)
+    return ob
+
+
+def feet(B, rig):
+    """Bare feet get five separate toes with nails (the heel, arch, instep and ankle bones are sculpted into the body);
+    booted feet get a flat sole cut to the boot, a toe box and creases at the ankle."""
+    u, D, O = B.u, B.d, B.d['outfit']
+    EB = {b.name: b for b in rig.data.bones}
+    for sd, sx in (('R', 1), ('L', -1)):
+        an = EB['foot.' + sd].head_local
+        if any(k in O for k in ('boots', 'boots2', 'shoes')):
+            breg = REG['accent'] if 'shoes' in O else REG['pants'] if 'boots2' in O else REG['dark']
+            sole_mesh('sole.' + sd, an, sx, u, 0.055 * u, REG['sole'], rig, 'foot.' + sd, margin=0.012 * u)
             if 'shoes' not in O:
-                ellipsoid('toecap.' + sd, an + V(0, 0.84 * u, -0.24 * u), (0.2 * u, 0.2 * u, 0.13 * u), REG['metal'] if 'boots2' in O else REG['dark'], rig, 'toe.' + sd)
-        else:
-            for i in range(5):     # big toe on the inside
-                w = (0.07, 0.055, 0.05, 0.047, 0.042)[i]
-                x = -sx * (0.13 - i * 0.068) * u
-                ellipsoid('toe%d.%s' % (i, sd), an + V(x, (0.98 - 0.035 * i) * u, -0.29 * u), (w * u, 0.11 * u, w * 0.85 * u), REG['skin'], rig, 'toe.' + sd)
-                ellipsoid('toej%d.%s' % (i, sd), an + V(x, (0.84 - 0.03 * i) * u, -0.25 * u), (w * 0.9 * u, 0.07 * u, w * 0.9 * u), REG['skin'], rig, 'toe.' + sd)
-                ellipsoid('toenail%d.%s' % (i, sd), an + V(x, (1.02 - 0.035 * i) * u, -0.29 * u + w * 0.75 * u), (w * 0.6 * u, 0.045 * u, 0.012 * u), REG['white'], rig, 'toe.' + sd)
-            ellipsoid('ball.' + sd, an + V(-sx * 0.06 * u, 0.7 * u, -0.27 * u), (0.2 * u, 0.14 * u, 0.09 * u), REG['skin'], rig, 'foot.' + sd)
-            ellipsoid('anklebone.' + sd, an + V(sx * 0.14 * u, -0.02 * u, 0.02 * u), (0.05 * u, 0.065 * u, 0.065 * u), REG['skin'], rig, 'shin.' + sd)
-            ellipsoid('ankleboneIn.' + sd, an + V(-sx * 0.13 * u, 0.0, 0.06 * u), (0.045 * u, 0.06 * u, 0.06 * u), REG['skin'], rig, 'shin.' + sd)
-            ellipsoid('achilles.' + sd, an + V(0, -0.17 * u, 0.12 * u), (0.05 * u, 0.05 * u, 0.2 * u), REG['skin'], rig, 'shin.' + sd)
+                ellipsoid('toebox.' + sd, an + V(-sx * 0.02 * u, 0.8 * u, -0.25 * u), (0.185 * u, 0.2 * u, 0.115 * u), breg, rig, 'foot.' + sd)
+                for q in range(2):             # creases where the leather folds at the ankle
+                    ring('crease%d.%s' % (q, sd), an + V(0, 0.06 * u, (0.0 + 0.11 * q) * u), (0, 0.4, 1), 0.21 * u * D['thigh'] ** 0.5, 0.022 * u, breg, rig, 'shin.' + sd, segs=16)
+            continue
+        # toes: the big toe on the inside, the others stepping back and shrinking toward the little toe
+        X, Yv = Vector((1, 0, 0)), Vector((0, 0, 1))
+        for i in range(5):
+            r = (0.088, 0.061, 0.058, 0.053, 0.047)[i] * u
+            ln = (0.275, 0.26, 0.23, 0.195, 0.16)[i] * u
+            x = -sx * (0.132 - (0, 0.105, 0.19, 0.265, 0.33)[i]) * u
+            y0 = (0.66, 0.67, 0.655, 0.63, 0.59)[i] * u
+            cs, rs = [], []
+            for q in range(4):                 # the root of the toe, buried in the ball of the foot
+                t = q / 4
+                cs.append(an + V(x * (0.8 + 0.2 * t), y0 - 0.26 * u + 0.2 * u * t, -0.33 * u + 0.035 * u * t))
+                rs.append(r * (0.5 + 0.5 * t))
+            for q in range(12):
+                t = q / 11
+                yy = y0 - 0.06 * u + (ln + 0.06 * u - r * 0.8) * t
+                zz = -0.3 * u - 0.035 * u * t ** 2 + (0.012 * u if i else 0.02 * u)        # toes curl down to grip the floor
+                cs.append(an + V(x + sx * 0.012 * u * t * (i - 1), yy, zz))                 # and fan very slightly
+                rs.append(r * (1.0 - 0.14 * math.sin(math.pi * min(1.0, t * 1.25)) + 0.1 * t ** 3))   # waisted, with a rounded pad at the end
+            tube('T_toe%d.%s' % (i, sd), cs, rs, X, Yv, REG['skin'], rig, [{'toe.' + sd: 1.0}] * 16, segs=12, squash=0.82, tip=0.8)
+            oriented('T_nail%d.%s' % (i, sd), cs[-1] + V(0, 0.012 * u, r * 0.6), (r * 0.62, r * 0.5, r * 0.3), X, Vector((0, 1, -0.2)), Vector((0, 0.2, 1)), REG['skin'], rig, 'toe.' + sd)
 
 
 def _frame(xa, ya, za):
@@ -737,8 +900,9 @@ def dress(B, body, rig):
             for tt in (0.25, 0.7):
                 ring('gstrap.' + sd + str(tt), sb.head_local.lerp(sb.tail_local, tt), sb.tail_local - sb.head_local, 0.24 * u * D['thigh'], 0.04 * u, REG['dark'], rig, 'shin.' + sd)
         if 'sandals' in O:
-            ellipsoid('sandalsole.' + sd, EB['foot.' + sd].head_local + V(0, 0.4 * u, -0.34 * u), (0.21 * u, 0.68 * u, 0.05 * u), REG['dark'], rig, 'foot.' + sd)
-            ring('sstrap2.' + sd, EB['foot.' + sd].head_local + V(0, 0.5 * u, -0.22 * u), (0, 1, 0.2), 0.2 * u, 0.035 * u, REG['dark'], rig, 'foot.' + sd)
+            sole_mesh('sandalsole.' + sd, EB['foot.' + sd].head_local, 1 if sd == 'R' else -1, u, 0.04 * u, REG['dark'], rig, 'foot.' + sd, margin=0.02 * u)
+            ring('sstrap2.' + sd, EB['foot.' + sd].head_local + V(0, 0.48 * u, -0.25 * u), (0, 1, 0.25), 0.215 * u, 0.03 * u, REG['dark'], rig, 'foot.' + sd, oval=(1.0, 0.56), flat=1.6)
+            ring('sstrap3.' + sd, EB['foot.' + sd].head_local + V(0, 0.2 * u, -0.17 * u), (0, 1, 0.5), 0.2 * u, 0.03 * u, REG['dark'], rig, 'foot.' + sd, oval=(1.0, 0.8), flat=1.6)
             ring('sstrap.' + sd, EB['foot.' + sd].head_local + V(0, 0.02 * u, 0.05 * u), (0, 0.3, 1), 0.2 * u, 0.04 * u, REG['dark'], rig, 'shin.' + sd)
         if 'shoes' in O:
             out.append(shell(body, 'shoe.' + sd, lambda i, co, b, sd=sd: b in ('foot.' + sd, 'toe.' + sd) or b == 'shin.' + sd and co.z < z['ankle'] + 0.1 * u, 0.18, REG['accent']))
@@ -747,10 +911,11 @@ def dress(B, body, rig):
                              0.32, REG['dark'] if 'boots2' not in O else REG['pants'], folds=0.2, fold_axis='X'))
             if 'boots2' in O:   # laces up the front
                 sb = EB['shin.' + sd]
-                for k in range(4):
-                    tt = 0.55 + k * 0.12
-                    p = sb.head_local.lerp(sb.tail_local, tt) + Vector((0, 0.27 * u * D['thigh'], 0))
-                    ellipsoid('lace.' + sd + str(k), p, (0.16 * u, 0.04 * u, 0.035 * u), REG['accent'], rig, 'shin.' + sd)
+                kj_ = max(1.0, D['thigh'] * D['mass'] ** 0.5 * 0.8)
+                for k in range(5):
+                    tt = 0.52 + k * 0.095
+                    p = sb.head_local.lerp(sb.tail_local, tt) + Vector((0, (0.155 * kj_ + 0.035) * u, 0))
+                    ellipsoid('lace.' + sd + str(k), p, (0.1 * u, 0.022 * u, 0.02 * u), REG['accent'], rig, 'shin.' + sd, axis=(0.5 if k % 2 else -0.5, 0, 1))
     if 'belt' in O or 'sash' in O:
         ring('belt', (0, 0.03 * u, z['waist'] - 0.25 * u), (0, 0, 1), 0.62 * u * D['waist'], 0.11 * u, REG['dark'] if 'belt' in O else REG['accent'], rig, 'pelvis', segs=32, flat=1.6)
     if 'liftbelt' in O:
@@ -794,61 +959,223 @@ def stripe(ob, B, region):
         p.material_index = 1 if band % 2 == 0 else 0
 
 
-# per-fighter head shape: taper (how much the face narrows to the chin), jaw (square jaw corners), cheek (cheekbones),
-# long (face length), slant (brow anger), lid (how far the upper lid closes: narrowed eyes), iris colour id
+# ------------------------------------------------------------------ the head template
+# One anatomical head, sculpted from a fine sphere by smooth pushes and pulls, shared by every fighter.
+# Proportions, in head heights from the centre of the head (chin at -0.5, crown at +0.5):
+#   eyes on the halfway line (+0.02), brow ridge +0.105, hairline about +0.36, nose tip -0.165, its base -0.2,
+#   line of the mouth -0.297, crease above the chin -0.385, eyes 0.27 apart, face about five eye-widths wide.
+# Per fighter: taper (how much the face narrows to the chin), jaw (square jaw corners), cheek (cheekbones), long (face
+# length), slant (how hard the brows and lids angle down to the nose), lid (how far the lids close), nose, brow (ridge),
+# snarl (mouth open on clenched teeth), hair_el (height of the hairline at the forehead, in degrees above the eye line).
 HEADS = {
-    'tank':  dict(taper=0.24, jaw=0.05, cheek=0.012, long=0.98, slant=0.55, lid=0.5, nose=1.15, snarl=1, hairline=0.12),
-    'eum':   dict(taper=0.4, jaw=0.022, cheek=0.03, long=1.02, slant=0.32, lid=0.5, nose=1.0),
-    'coach': dict(taper=0.46, jaw=0.012, cheek=0.034, long=1.08, slant=0.12, lid=0.3, nose=1.1),
-    'ace':   dict(taper=0.36, jaw=0.03, cheek=0.022, long=1.0, slant=0.4, lid=0.4, nose=1.0),
-    'jab':   dict(taper=0.42, jaw=0.016, cheek=0.026, long=1.0, slant=0.25, lid=0.3, nose=0.95),
+    'tank':  dict(taper=0.27, jaw=0.05, cheek=0.016, long=0.98, slant=0.62, lid=0.38, nose=1.15, brow=1.35, snarl=1, hair_el=37),
+    'eum':   dict(taper=0.4, jaw=0.026, cheek=0.03, long=1.0, slant=0.36, lid=0.4, nose=1.0, brow=1.0, hair_el=42),
+    'coach': dict(taper=0.45, jaw=0.014, cheek=0.034, long=1.06, slant=0.14, lid=0.3, nose=1.1, brow=0.9, hair_el=47),
+    'ace':   dict(taper=0.36, jaw=0.03, cheek=0.022, long=1.0, slant=0.42, lid=0.4, nose=1.0, brow=1.1, hair_el=45),
+    'jab':   dict(taper=0.42, jaw=0.016, cheek=0.026, long=1.0, slant=0.25, lid=0.3, nose=0.95, brow=0.9, hair_el=46),
 }
+EYE_X, EYE_Z, EYE_B = 0.135, 0.02, 0.027      # eye centre (side, height) and half the open height of the lids
+MOUTH_Z = -0.297
+NAPE_T = 197            # where the hair stops at the back of the neck, measured over the top of the head from the eye line
 
 
 def head_shape(P, hp):
-    """Sculpt a head from a sphere. P: (n,3) points on the unit sphere. Returns head-local coordinates in head heights
-    (x side, y front, z up, origin at the centre of the head). Every feature is a smooth push or pull on the surface."""
-    x, y, z = P[:, 0] * 0.37, P[:, 1] * 0.46, P[:, 2] * 0.5 * hp['long']
-    zn = np.clip(-P[:, 2], 0, 1)
-    x = x * (1 - hp['taper'] * zn ** 1.6)                       # the face narrows toward the chin
-    y = np.where(y < 0, y * (1 - 0.34 * zn), y * 0.9 * (1 - 0.1 * zn ** 2))   # the skull tucks in above the neck; the face is a flatter plane
-    front = np.clip((y - 0.12) / 0.12, 0, 1)
+    """P: (n,3) directions on the unit sphere (x to the side, y to the front, z up). Returns the head surface in head
+    heights. Smooth pushes build the brow, nose, cheekbones, lips and chin; steep-sided cuts open the eyes and the mouth;
+    the underside is cut to a plane that rises from the chin to the back of the jaw, so the jaw has a real lower edge."""
+    L = hp['long']
+    ux, uy, uz = P[:, 0], P[:, 1], P[:, 2]
+    zn = np.clip(-uz, 0, 1)
+    sstep = lambda v, a, b: (lambda t: t * t * (3 - 2 * t))(np.clip((v - a) / (b - a), 0, 1))
+    hr = np.sqrt(np.clip(1 - uz ** 2, 1e-9, 1))
+    cx, cy = ux / hr, uy / hr                                              # which way round the head, as a unit circle
+    # Above the eye line the skull is a dome: a little boxy at the front, so the forehead stands near upright before it
+    # rolls back over the top. Below it the head is built slice by slice: each level has its own half-width, its own
+    # depth to the front of the face and its own depth to the back of the skull.
+    pw = 2.0 + 1.1 * np.clip(cy, 0, 1)
+    dome = (1 - np.abs(uz) ** pw) ** (1 / pw)
+    Rx = 0.345 * (1 - 0.75 * hp['taper'] * sstep(zn, 0.12, 0.66)) * (1 - 0.58 * sstep(zn, 0.6, 1.0))      # cheek -> corner of the jaw -> chin
+    Ryf = 0.405 * (1 - 0.1 * sstep(zn, 0.72, 0.97)) * np.sqrt(1 - 0.5 * np.clip((zn - 0.9) / 0.1, 0, 1) ** 2)   # the face is a near-upright plane; the chin rounds under
+    Ryb = 0.45 * (1 - 0.3 * zn)                                            # the skull tucks in toward the neck
+    low = uz < 0
+    x = np.where(low, cx * Rx, cx * 0.345 * (1 - np.abs(uz) ** 2.3) ** (1 / 2.3))
+    y = np.where(low, cy * np.where(cy > 0, Ryf, Ryb), cy * np.where(cy > 0, 0.405, 0.45) * dome)
+    z = uz * 0.5 * L
+    front = np.clip((y - 0.1) / 0.14, 0, 1)
     front = front * front * (3 - 2 * front)
-    g = lambda cx, cz, sx, sz: np.exp(-((x - cx) / sx) ** 2 - ((z - cz) / sz) ** 2)
+    g = lambda cx, cz, a, b: np.exp(-((x - cx) / a) ** 2 - ((z - cz) / b) ** 2)                       # a soft mound
+    cutout = lambda dx, dz, a, b, p: np.exp(-(((dx / a) ** 2 + (dz / b) ** 2)) ** p)                 # flat floor, steep sides
     d = np.zeros_like(y)
-    d += 0.02 * np.exp(-((z - 0.125) / 0.035) ** 2) * np.clip(1 - (np.abs(x) / 0.3) ** 4, 0, 1)          # brow ridge
+    d += 0.024 * hp.get('brow', 1) * np.exp(-((z - 0.105) / 0.03) ** 2) * np.clip(1 - (np.abs(x) / 0.27) ** 4, 0, 1)   # brow ridge
+    d -= 0.008 * g(0, 0.075, 0.03, 0.03)                                                              # the dip between the brows
     for sx in (1, -1):
-        d -= 0.042 * g(sx * 0.15, 0.045, 0.085, 0.05)                                                   # eye sockets
-        d += hp['cheek'] * g(sx * 0.23, -0.06, 0.07, 0.05)                                              # cheekbones
-        d -= 0.016 * g(sx * 0.2, -0.2, 0.06, 0.08)                                                      # hollow under them
-        d += 0.03 * hp['nose'] * g(sx * 0.055, -0.135, 0.03, 0.025)                                     # nostril wings
-    t = np.clip((0.07 - z) / 0.2, 0, 1)
-    ends = np.where(z < -0.13, np.exp(-((z + 0.13) / 0.022) ** 2), np.where(z > 0.07, np.exp(-((z - 0.07) / 0.05) ** 2), 1.0))
-    d += hp['nose'] * (0.018 + 0.105 * t) * np.exp(-(x / (0.032 + 0.03 * t)) ** 2) * ends               # nose: narrow bridge to a fuller tip
-    d += 0.028 * g(0, -0.245, 0.095, 0.022)                                                             # upper lip
-    if hp.get('snarl'):                        # lips drawn back off the teeth: the lower lip drops and the corners pull wide
-        d += 0.03 * g(0, -0.345, 0.09, 0.022)
-        d -= 0.03 * g(0, -0.29, 0.12, 0.028)
-    else:
-        d += 0.03 * g(0, -0.31, 0.08, 0.026)                                                            # lower lip
-        d -= 0.02 * g(0, -0.277, 0.11, 0.011)                                                           # the line between them
-    d -= 0.012 * g(0, -0.35, 0.09, 0.02)                                                                # dip above the chin
-    d += 0.045 * g(0, -0.44, 0.1, 0.06)                                                                 # chin
+        d -= 0.05 * g(sx * EYE_X, EYE_Z, 0.078, 0.048)                                                # the orbit
+        zc = EYE_Z + sx * 0.25 * hp['slant'] * (x - sx * EYE_X)                                        # lids angle down toward the nose
+        d -= 0.03 * cutout(x - sx * EYE_X, z - zc, 0.066, EYE_B * (1 - 0.4 * hp['lid']), 2.5)        # the opening between the lids
+        d += 0.012 * g(sx * EYE_X, EYE_Z - 0.045, 0.06, 0.016)                                         # the lower lid's roll
+        d += hp['cheek'] * g(sx * 0.22, -0.07, 0.07, 0.05)                                            # cheekbone
+        d -= 0.016 * g(sx * 0.19, -0.22, 0.06, 0.08)                                                  # the hollow under it
+        d += 0.028 * hp['nose'] * g(sx * 0.052, -0.172, 0.028, 0.024)                                 # wing of the nostril
+        d -= 0.012 * g(sx * 0.3, 0.13, 0.05, 0.08)                                                    # temple
+        if hp.get('snarl'):                                                                           # the fold from nostril to mouth corner deepens
+            ax, az, bx, bz = sx * 0.078, -0.17, sx * 0.14, -0.315
+            tt = np.clip(((x - ax) * (bx - ax) + (z - az) * (bz - az)) / ((bx - ax) ** 2 + (bz - az) ** 2), 0, 1)
+            dist2 = (x - ax - tt * (bx - ax)) ** 2 + (z - az - tt * (bz - az)) ** 2
+            d -= 0.014 * np.exp(-dist2 / 0.011 ** 2)
+    t = np.clip((0.06 - z) / 0.23, 0, 1)
+    ends = np.where(z < -0.17, np.exp(-((z + 0.17) / 0.02) ** 2), np.where(z > 0.06, np.exp(-((z - 0.06) / 0.05) ** 2), 1.0))
+    d += hp['nose'] * (0.016 + 0.11 * t ** 1.2) * np.exp(-(x / (0.03 + 0.028 * t)) ** 2) * ends      # nose: a narrow bridge widening to the tip
+    if hp.get('snarl'):                        # lips drawn back off clenched teeth
+        d += 0.03 * np.exp(-(x / 0.118) ** 2 - ((z + 0.257) / 0.016) ** 2)                            # upper lip, pulled up
+        d += 0.032 * np.exp(-(x / 0.1) ** 2 - ((z + 0.342) / 0.018) ** 2)                             # lower lip, pushed down
+        d -= 0.055 * cutout(x, z + 0.2985, 0.104, 0.0275, 2.5)                                        # the open mouth
+    else:                                      # mouth shut hard, corners turned down
+        d += 0.026 * np.exp(-(x / 0.095) ** 2 - ((z + 0.268) / 0.02) ** 2)                            # upper lip
+        d += 0.03 * np.exp(-(x / 0.08) ** 2 - ((z + 0.332) / 0.024) ** 2)                             # lower lip
+        d -= 0.03 * cutout(x, z - (MOUTH_Z - 0.02 * (x / 0.1) ** 2), 0.1, 0.0075, 2.0)                # the line between them
+    d -= 0.014 * g(0, -0.385, 0.08, 0.018)                                                            # crease above the chin
+    d += 0.026 * g(0, -0.44 * L, 0.085, 0.05)                                                         # chin
     y = y + d * front
     side = np.clip(1 - np.abs(y) / 0.25, 0, 1)
-    x = x + np.sign(x) * hp['jaw'] * np.exp(-((z + 0.3) / 0.09) ** 2) * side * (np.abs(x) > 0.12)       # square corners of the jaw
-    return np.stack([x, y - 0.03, z], 1)
+    x = x + np.sign(x) * hp['jaw'] * np.exp(-((z + 0.3) / 0.08) ** 2) * side * (np.abs(x) > 0.1)      # square corners of the jaw
+    # underside of the jaw: flat under the chin, then rising to the corner of the jaw and on up to the base of the skull;
+    # slightly hollow in the middle. Where this plane meets the cheek is the jawline.
+    zj = -0.5 * L + 0.65 * np.clip(0.2 - y, 0, None)
+    z = np.where(z < zj, zj + 0.03 * np.exp(-(x / 0.1) ** 2) * np.clip((0.15 - y) / 0.2, 0, 1), z)
+    return np.stack([x, y - 0.03 + HEAD_Y, z], 1)
+
+
+def scalp_point(hp, t, s, lift=0.0):
+    """A point on (or lifted off) the head. t: degrees over the top of the head, from the eye line at the front (0) to
+    the crown (90) and down the back (180); negative t runs down the face to the chin. s: degrees round to the side."""
+    tr, sr = math.radians(t), math.radians(s)
+    d = np.array([[math.sin(sr), math.cos(sr) * math.cos(tr), math.cos(sr) * math.sin(tr)]], np.float32)
+    p = head_shape(d, hp)[0]
+    c = np.array([0, HEAD_Y - 0.03, 0.02])
+    return Vector((c + (p - c) * (1 + lift)).tolist())
+
+
+def smooth_normals(ob, angle=35):
+    """Shade smooth, keep edges sharper than `angle` crisp, and weight the normals by face area."""
+    me = ob.data
+    me.polygons.foreach_set('use_smooth', [True] * len(me.polygons))
+    try:
+        me.set_sharp_from_angle(angle=math.radians(angle))
+    except Exception:
+        try:
+            me.use_auto_smooth = True
+            me.auto_smooth_angle = math.radians(angle)
+        except Exception:
+            pass
+    me.update()
+    try:
+        wn = ob.modifiers.new('weighted', 'WEIGHTED_NORMAL')
+        wn.keep_sharp = True
+        wn.weight = 50
+    except Exception:
+        pass
+
+
+_TAPER = {}
+
+
+TAPERS = {
+    'lock': [(0.0, 0.5), (0.25, 1.0), (0.55, 0.8), (0.82, 0.42), (1.0, 0.0)],     # head hair: rooted, fullest a quarter along, drawn to a point
+    'wisp': [(0.0, 0.3), (0.32, 1.0), (0.62, 0.72), (0.86, 0.34), (1.0, 0.0)],    # beard: thin where it leaves the skin
+}
+
+
+def taper_object(kind='lock'):
+    """The taper curve a lock follows along its length (Curve > Geometry > Taper Object)."""
+    ob = _TAPER.get(kind)
+    try:
+        ok = ob is not None and ob.name in bpy.data.objects
+    except ReferenceError:
+        ok = False
+    if ok:
+        return ob
+    cu = bpy.data.curves.new('taper_' + kind, 'CURVE')
+    cu.dimensions = '2D'
+    sp = cu.splines.new('BEZIER')
+    prof = TAPERS[kind]
+    sp.bezier_points.add(len(prof) - 1)
+    for bp, (px, py) in zip(sp.bezier_points, prof):
+        bp.co = (px, py, 0)
+        bp.handle_left_type = bp.handle_right_type = 'AUTO'
+    ob = link(bpy.data.objects.new('taper_' + kind, cu))
+    ob.hide_render = True
+    _TAPER[kind] = ob
+    return ob
+
+
+def strands(name, locks, region, rig, bone, flat=0.55, flat_dir=None, res=8, profile='lock'):
+    """Hair as swept, tapered Bezier locks. locks: [(control points in model space, root radius)]. Each lock is a Bezier
+    spline bevelled round (bevel_depth) and narrowed by the taper object; the result is pressed flatter against the head
+    (flat: thickness as a fraction of width) so locks lie in overlapping layers instead of standing up like ropes."""
+    if not locks:
+        return None
+    cu = bpy.data.curves.new(name, 'CURVE')
+    cu.dimensions = '3D'
+    cu.resolution_u = res
+    cu.bevel_depth = 1.0
+    cu.bevel_resolution = 3
+    cu.use_fill_caps = True
+    cu.taper_object = taper_object(profile)
+    cu.taper_radius_mode = 'MULTIPLY'
+    samples, snorm = [], []
+    for pts, r in locks:
+        n = len(pts)
+        tang = [(pts[min(i + 1, n - 1)] - pts[max(i - 1, 0)]) * (0.5 if 0 < i < n - 1 else 1.0) for i in range(n)]
+        sp = cu.splines.new('BEZIER')
+        sp.bezier_points.add(n - 1)
+        for i, bp in enumerate(sp.bezier_points):
+            bp.handle_left_type = bp.handle_right_type = 'FREE'
+            bp.co = pts[i]
+            bp.handle_left = pts[i] - tang[i] / 3
+            bp.handle_right = pts[i] + tang[i] / 3
+            bp.radius = r
+        for i in range(n - 1):                 # the same curve, sampled here so each vertex can find its lock's centre line
+            p0, p1, m0, m1 = pts[i], pts[i + 1], tang[i], tang[i + 1]
+            for q in range(res):
+                a = q / res
+                h00, h10, h01, h11 = 2 * a ** 3 - 3 * a ** 2 + 1, a ** 3 - 2 * a ** 2 + a, -2 * a ** 3 + 3 * a ** 2, a ** 3 - a ** 2
+                samples.append(p0 * h00 + m0 * h10 + p1 * h01 + m1 * h11)
+        samples.append(pts[-1].copy())
+    ob = link(bpy.data.objects.new(name, cu))
+    bpy.ops.object.select_all(action='DESELECT')
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.convert(target='MESH')
+    ob = bpy.context.view_layer.objects.active
+    if flat < 1.0:
+        from mathutils import kdtree
+        kd = kdtree.KDTree(len(samples))
+        for i, c in enumerate(samples):
+            kd.insert(c, i)
+        kd.balance()
+        for v in ob.data.vertices:
+            c, _, _ = kd.find(v.co)
+            nrm = flat_dir(c) if flat_dir else Vector((0, 0, 1))
+            off = v.co - c
+            v.co = v.co - nrm * off.dot(nrm) * (1 - flat)
+    ob.data.polygons.foreach_set('use_smooth', [True] * len(ob.data.polygons))
+    ob.data.update()
+    mat(ob, region)
+    bind_to_bone(ob, rig, bone)
+    return ob
 
 
 def head_mesh(B, rig, ch):
-    """The sculpted head, eyes with whites, irises and lids, eyebrows, ears and hair."""
+    """The sculpted head with its eyes, lashes, ears and teeth. Returns what the hair needs to sit on it."""
     z, D = B.z, B.d
     hp = HEADS.get(ch, HEADS['ace'])
     u = B.u * D.get('head', 1.0)
+    L = hp['long']
     chin = z['chin']
-    cz = chin + 0.5 * u * hp['long']
+    cz = chin + 0.5 * u * L
+    yoff = HEAD_Y - 0.03
     W = lambda p: Vector((p[0] * u, p[1] * u, cz + p[2] * u))            # head-local -> model space
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=128, ring_count=96, location=(0, 0, 0))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=320, ring_count=240, location=(0, 0, 0))
     ob = bpy.context.view_layer.objects.active
     ob.name = ch + '_head'
     n = len(ob.data.vertices)
@@ -858,111 +1185,246 @@ def head_mesh(B, rig, ch):
     H = head_shape(P, hp)
     Wd = np.stack([H[:, 0] * u, H[:, 1] * u, cz + H[:, 2] * u], 1).astype(np.float32)
     ob.data.vertices.foreach_set('co', Wd.ravel())
-    for p in ob.data.polygons:
-        p.use_smooth = True
     ob.data.update()
     mat(ob, REG['skin'])
     bind_to_bone(ob, rig, 'head')
+    smooth_normals(ob, 35)
 
-    def surf(xh, zh):                                                   # how far forward the face is at (x, z)
-        m = (np.abs(H[:, 0] - xh) < 0.03) & (np.abs(H[:, 2] - zh) < 0.025) & (H[:, 1] > 0)
-        return float(H[m, 1].max()) if m.any() else 0.4
+    def surf(xh, zh, tol=0.011):                                         # how far forward the face is at (x, z)
+        m = (np.abs(H[:, 0] - xh) < tol) & (np.abs(H[:, 2] - zh) < tol) & (H[:, 1] > yoff + 0.05)
+        return float(H[m, 1].max()) if m.any() else yoff + 0.4
 
-    E = lambda nm, p, h, reg, ax=None: ellipsoid(nm, W(p), [k * u for k in h], reg, rig, 'head', axis=ax)
+    def O(nm, p, half, reg, X=(1, 0, 0), Y=(0, 1, 0), Zax=(0, 0, 1)):
+        return oriented(nm, W(p), [k * u for k in half], Vector(X), Vector(Y), Vector(Zax), reg, rig, 'head')
+
+    sl = hp['slant']
     for sx in (1, -1):
-        ey = surf(sx * 0.15, 0.045)
-        E('white.%d' % sx, (sx * 0.15, ey - 0.012, 0.045), (0.062, 0.03, 0.03), REG['white'])
-        E('iris.%d' % sx, (sx * 0.142, ey + 0.004, 0.043), (0.027, 0.02, 0.029), REG['iris'])
-        E('pupil.%d' % sx, (sx * 0.14, ey + 0.016, 0.043), (0.012, 0.012, 0.014), REG['eye'])
-        # upper lid: a dark lash line that comes down over the eye; lower = narrower, harder stare
-        E('lid.%d' % sx, (sx * 0.152, ey + 0.004, 0.045 + 0.034 - 0.02 * hp['lid']), (0.072, 0.03, 0.014), REG['eye'], (-sx * 0.25 * hp['slant'], 0, 1))
-        E('lidlow.%d' % sx, (sx * 0.152, ey - 0.002, 0.016), (0.055, 0.025, 0.006), REG['eye'])
-        by = surf(sx * 0.16, 0.125)
-        E('brow.%d' % sx, (sx * 0.16, by + 0.004, 0.118 - 0.012 * hp['slant']), (0.105, 0.028, 0.02), REG['hair'], (-sx * hp['slant'], 0.1, 1))
-        E('ear.%d' % sx, (sx * 0.365, -0.05, 0.0), (0.03, 0.075, 0.1), REG['skin'], (sx * 0.25, -0.2, 1))
-        E('earin.%d' % sx, (sx * 0.385, -0.04, 0.0), (0.012, 0.04, 0.06), REG['eye'], (sx * 0.25, -0.2, 1))
-    if hp.get('snarl'):                        # clenched teeth: two rows, the gaps between them, dark corners
-        my = surf(0, -0.29)
-        E('mouthdark', (0, my - 0.004, -0.29), (0.115, 0.03, 0.036), REG['eye'])
-        E('teethU', (0, my + 0.008, -0.278), (0.095, 0.026, 0.015), REG['white'])
-        E('teethL', (0, my + 0.006, -0.304), (0.085, 0.026, 0.013), REG['white'])
-        for q in range(-3, 4):
-            E('gap%d' % q, (q * 0.026, my + 0.03, -0.29), (0.004, 0.006, 0.026), REG['eye'])
-    else:
-        my = surf(0, -0.277)
-        E('mouthline', (0, my + 0.008, -0.277), (0.085, 0.016, 0.007), REG['eye'])
-    return dict(u=u, cz=cz, W=W, E=E, surf=surf, hp=hp, H=H)
+        floor = surf(sx * EYE_X, EYE_Z, 0.008)                           # the back of the opening between the lids
+        b = EYE_B * (1 - 0.4 * hp['lid'])
+        tilt = Vector((1, 0, sx * 0.25 * sl))
+        up = Vector((-sx * 0.25 * sl, 0, 1))
+        # the eyeball sits inside the socket, behind the lids: only what shows through the opening is seen
+        O('white.%d' % sx, (sx * EYE_X, floor - 0.03, EYE_Z), (0.074, 0.036, 0.042), REG['white'])
+        O('iris.%d' % sx, (sx * (EYE_X - 0.004), floor + 0.003, EYE_Z), (0.0245, 0.007, 0.0245), REG['iris'])
+        O('pupil.%d' % sx, (sx * (EYE_X - 0.004), floor + 0.008, EYE_Z), (0.011, 0.005, 0.011), REG['eye'])
+        O('glint.%d' % sx, (sx * (EYE_X - 0.004) - 0.009, floor + 0.012, EYE_Z + 0.008), (0.005, 0.003, 0.005), REG['white'])
+        # the upper lashes: a dark band tucked under the edge of the upper lid
+        O('lash.%d' % sx, (sx * EYE_X, floor + 0.014, EYE_Z + b - 0.0025), (0.068, 0.012, 0.005), REG['eye'], X=tilt, Zax=up)
+        O('lashlow.%d' % sx, (sx * (EYE_X + 0.014), floor + 0.012, EYE_Z - b + 0.001), (0.042, 0.01, 0.002), REG['eye'], X=tilt, Zax=up)
+        # nostril
+        O('nostril.%d' % sx, (sx * 0.03, surf(sx * 0.03, -0.196, 0.008) + 0.002, -0.196), (0.017, 0.012, 0.007), REG['eye'], X=(1, 0, sx * 0.3), Zax=(-sx * 0.3, 0, 1))
+        # ear: from the brow line down to the base of the nose, leaning back, its rim standing off the head at the back
+        m = (np.abs(H[:, 2] + 0.045) < 0.02) & (np.abs(H[:, 1] - (yoff - 0.05)) < 0.05)
+        wx = float(np.abs(H[m, 0]).max()) if m.any() else 0.34
+        ex = Vector((sx, 0.45, 0.1)).normalized()                        # out of the head
+        ey = Vector((-sx * 0.42, 1, 0.12)).normalized()                  # ear front-to-back
+        ez = ex.cross(ey).normalized() * sx
+        ez = ez if ez.z > 0 else -ez
+        ec = Vector((sx * (wx + 0.006), yoff - 0.06, -0.045))
+        O('ear.%d' % sx, ec, (0.018, 0.055, 0.115), REG['skin'], X=ex, Y=ey, Zax=ez)
+        O('earlobe.%d' % sx, ec + Vector((-sx * 0.004, 0.012, -0.098)), (0.015, 0.028, 0.03), REG['skin'], X=ex, Y=ey, Zax=ez)
+        O('earfold.%d' % sx, ec + ex * 0.011 + Vector((0, -0.004, 0.006)), (0.009, 0.032, 0.074), REG['skin'], X=ex, Y=ey, Zax=ez)
+        O('tragus.%d' % sx, ec + ex * 0.01 + Vector((0, 0.04, -0.018)), (0.01, 0.012, 0.02), REG['skin'], X=ex, Y=ey, Zax=ez)
+    if hp.get('snarl'):                        # clenched teeth, set back behind the lips
+        floor = surf(0, -0.2985, 0.008)
+        O('mouthdark', (0, floor + 0.004, -0.2985), (0.11, 0.012, 0.03), REG['eye'])
+        O('teethU', (0, floor + 0.014, -0.2855), (0.092, 0.014, 0.0115), REG['white'])
+        O('teethL', (0, floor + 0.012, -0.3125), (0.082, 0.014, 0.0105), REG['white'])
+        for q in range(-3, 4):                 # the gaps between the teeth
+            if q:
+                O('gap%d' % q, (q * 0.0245, floor + 0.0245, -0.2985), (0.0022, 0.004, 0.024), REG['eye'])
+    if ch == 'eum':                            # an old sword cut down the cheek
+        O('scar', (0.2, surf(0.2, -0.11) + 0.002, -0.11), (0.0055, 0.006, 0.1), REG['eye'], X=(1, 0, -0.42), Zax=(0.42, -0.25, 1))
+    return dict(u=u, cz=cz, W=W, O=O, surf=surf, hp=hp, H=H, yoff=yoff)
+
+
+def face_patch(hd, rig, ch, name, field, push, region):
+    """A layer lying on part of the face (the body of a beard, stubble): the head's own surface wherever field(x, y, z) is
+    negative, lifted off the skin. Vertices along its edge are slid onto the exact line field = 0, so the edge is a clean
+    trimmed curve rather than a staircase of polygons."""
+    head = bpy.data.objects[ch + '_head']
+    ob = head.copy()
+    ob.data = head.data.copy()
+    ob.name = name
+    link(ob)
+    for md in list(ob.modifiers):
+        if md.type != 'ARMATURE':
+            ob.modifiers.remove(md)
+    H, yoff, u, cz = hd['H'], hd['yoff'], hd['u'], hd['cz']
+    X, Y, Z = H[:, 0].astype(np.float64), (H[:, 1] - yoff).astype(np.float64), H[:, 2].astype(np.float64)
+    F = field(X, Y, Z)
+    keep = F < 0
+    e = 1e-3
+    gx = (field(X + e, Y, Z) - field(X - e, Y, Z)) / (2 * e)
+    gz = (field(X, Y, Z + e) - field(X, Y, Z - e)) / (2 * e)
+    g2 = np.maximum(gx * gx + gz * gz, 1e-9)
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.verts.ensure_lookup_table()
+    edge = [v.index for v in bm.verts if keep[v.index] and any(not keep[o.other_vert(v).index] for o in v.link_edges)]
+    for k in edge:                       # one step down the slope of the field puts the vertex on the line
+        st = np.clip(-F[k] / g2[k], -0.012 / max(1e-6, math.sqrt(g2[k])), 0.012 / max(1e-6, math.sqrt(g2[k])))
+        bm.verts[k].co.x += float(gx[k] * st) * u
+        bm.verts[k].co.z += float(gz[k] * st) * u
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not keep[v.index]], context='VERTS')
+    bm.normal_update()
+    for v in bm.verts:
+        v.co += v.normal * push * u
+    bm.to_mesh(ob.data)
+    bm.free()
+    ob.data.polygons.foreach_set('use_smooth', [True] * len(ob.data.polygons))
+    ob.data.update()
+    mat(ob, region)
+    return ob
 
 
 def hair2(B, rig, ch, hd):
-    """Hair as separate sharp locks over a scalp layer."""
-    u, W, hp = hd['u'], hd['W'], hd['hp']
+    """Hair and beard: a smooth scalp layer with a clean hairline, then layers of tapered, overlapping locks."""
+    u, W, hp, yoff = hd['u'], hd['W'], hd['hp'], hd['yoff']
     style = B.d['hair']
-    # scalp: the head's own surface above the hairline, lifted slightly
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=48, location=(0, 0, 0))
+    el_f = hp.get('hair_el', 45)
+    # scalp: the head's own surface inside the hairline, lifted a little. The hairline is one clean loop: the forehead
+    # at the front, above the ears at the sides, the nape at the back.
+    mid, half = math.radians((el_f + NAPE_T) / 2), math.radians((NAPE_T - el_f) / 2)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=72, location=(0, 0, 0))
     ob = bpy.context.view_layer.objects.active
     ob.name = ch + '_scalp'
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < math.cos(half)], context='VERTS')
+    bm.to_mesh(ob.data)
+    bm.free()
     n = len(ob.data.vertices)
     P = np.empty(n * 3, np.float32)
     ob.data.vertices.foreach_get('co', P)
     P = P.reshape(n, 3)
-    Hh = head_shape(P, hp) * 1.035
-    hairline = hp.get('hairline', 0.2)
-    keep = (Hh[:, 2] > hairline + 0.5 * np.clip(Hh[:, 1], 0, 1) - 0.17) | ((Hh[:, 1] < -0.02) & (Hh[:, 2] > -0.14))
-    Wd = np.stack([Hh[:, 0] * u, Hh[:, 1] * u, hd['cz'] + Hh[:, 2] * u], 1).astype(np.float32)
-    ob.data.vertices.foreach_set('co', Wd.ravel())
-    bm = bmesh.new()
-    bm.from_mesh(ob.data)
-    bm.verts.ensure_lookup_table()
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not keep[v.index]], context='VERTS')
-    bm.to_mesh(ob.data)
-    bm.free()
-    for p in ob.data.polygons:
-        p.use_smooth = True
+    th = mid - math.pi / 2                                    # tip the cap back so its rim follows the hairline
+    Rx = np.array([[1, 0, 0], [0, math.cos(th), -math.sin(th)], [0, math.sin(th), math.cos(th)]], np.float32)
+    Dr = P @ Rx.T
+    c0 = np.array([0, yoff, 0.02], np.float32)
+    Hh = c0 + (head_shape(Dr, hp) - c0) * 1.03
+    ob.data.vertices.foreach_set('co', np.stack([Hh[:, 0] * u, Hh[:, 1] * u, hd['cz'] + Hh[:, 2] * u], 1).astype(np.float32).ravel())
+    ob.data.polygons.foreach_set('use_smooth', [True] * len(ob.data.polygons))
+    ob.data.update()
     mat(ob, REG['hair'])
     bind_to_bone(ob, rig, 'head')
-    rnd = np.random.RandomState(abs(hash(ch)) % 1000)
+    pole = Vector((0, math.cos(mid), math.sin(mid)))
 
-    def lock(k, base, tip, r, reg=REG['hair']):
-        cone('lock%d' % k, W(base), W(tip), r * u, reg, rig, 'head')
+    def haired(t, s):                                          # is this spot inside the hairline?
+        tr, sr = math.radians(t), math.radians(s)
+        return Vector((math.sin(sr), math.cos(sr) * math.cos(tr), math.cos(sr) * math.sin(tr))).dot(pole) > math.cos(half) + 0.015
 
-    k = 0
-    if style in ('crest', 'mane'):       # Stumper: a heavy mane dragged straight back in thick jagged locks to the shoulder blades
-        for row in range(5):
-            for i in range(9):
-                a = (i / 8 - 0.5) * 2.5
-                bx, bz = math.sin(a) * (0.3 - 0.02 * row), 0.4 - 0.1 * row - 0.1 * abs(a)
-                by = 0.3 - 0.17 * row - 0.2 * abs(a)
-                ln = 0.55 + 0.22 * row + 0.2 * rnd.rand()
-                lock(k, (bx, by, bz), (bx * 1.35 + 0.08 * rnd.randn(), by - 0.5 - 0.12 * row, bz + 0.12 - ln * (0.25 + 0.2 * row) + 0.1 * rnd.rand()), 0.11 + 0.02 * rnd.rand())
-                k += 1
-    elif style == 'short':               # Eumenes: short, tousled, pushed back off the brow
-        for row in range(4):
-            for i in range(9):
-                a = (i / 8 - 0.5) * 2.4
-                bx, bz, by = math.sin(a) * 0.31, 0.44 - 0.07 * row - 0.1 * abs(a), 0.24 - 0.17 * row - 0.16 * abs(a)
-                lock(k, (bx, by, bz), (bx * 1.12 + 0.05 * rnd.randn(), by - 0.34 + 0.06 * rnd.randn(), bz + 0.02 + 0.05 * rnd.rand() - 0.06 * row), 0.1)
-                k += 1
-        lock(k, (0.1, 0.33, 0.36), (0.2, 0.44, 0.24), 0.06)   # one lock falls over the brow
-    else:                                # Tutor and the rest: long strands combed straight back, one streak of white
-        for row in range(3):
-            for i in range(11):
-                a = (i / 10 - 0.5) * 2.6
-                bx, bz, by = math.sin(a) * 0.32, 0.43 - 0.08 * row - 0.1 * abs(a), 0.26 - 0.2 * row - 0.18 * abs(a)
-                lock(k, (bx, by, bz), (bx * 1.1, by - 0.6 - 0.1 * (i % 3), bz - 0.05 - 0.14 * row), 0.085, REG['white'] if (ch == 'coach' and i in (6, 7) and row < 2) else REG['hair'])
-                k += 1
-    E = hd['E']
-    if ch == 'tank':                     # forked braided beard with iron rings, and a heavy moustache
-        E('beardbase', (0, 0.3, -0.42), (0.2, 0.12, 0.12), REG['hair'])
+    rnd = np.random.RandomState(sum(ord(c) for c in ch) * 7 + 3)
+    S = lambda t, s, lift=0.0: W(scalp_point(hp, t, s, lift))
+    hc = W((0, yoff, 0.02))
+
+    def outward(c):                                            # which way "off the head" points at c: locks are pressed flat along it
+        d = Vector((c.x - hc.x, c.y - hc.y, max(0.0, c.z - (hc.z + 0.08 * u))))
+        return d.normalized() if d.length > 1e-6 else Vector((0, 0, 1))
+
+    J = lambda a: (rnd.rand() - 0.5) * 2 * a
+    locks = []
+    if style in ('mane', 'crest'):
+        # Stumper: a heavy mane raked straight back off a low hairline, falling in thick layered locks past the
+        # shoulder blades, wind catching the ends; two locks drop behind each ear onto the shoulders
+        for ri, t0 in enumerate((el_f + 3, el_f + 17, el_f + 33, el_f + 51, el_f + 71, el_f + 93, el_f + 117)):
+            nloc = 11 if ri < 5 else 9
+            for i in range(nloc):
+                s0 = -80 + 160 * i / (nloc - 1) + J(4)
+                if not haired(t0, s0):
+                    continue
+                ts = [t0]
+                for dt_ in (20, 46, 74):
+                    if min(t0 + dt_, 198) - ts[-1] > 7:
+                        ts.append(min(t0 + dt_, 198))
+                pts = [S(tq, s0 * (1 + 0.03 * k) + (J(3) if k else 0), (0.03, 0.1, 0.11, 0.1)[min(k, 3)]) for k, tq in enumerate(ts[:3])]
+                if ri >= 2:                                    # these reach the back of the head and pour down it
+                    last = S(ts[-1], s0 * 1.08, 0.1) if len(ts) > 3 else pts.pop()
+                    side = math.sin(math.radians(s0))
+                    drop = 0.55 + 0.16 * ri + J(0.1)
+                    q1 = last + Vector((side * 0.1 * u, -0.1 * u, -0.38 * drop * u))
+                    q2 = q1 + Vector((side * 0.1 * u + J(0.04) * u, -0.14 * u, -0.5 * drop * u))
+                    q3 = q2 + Vector((J(0.06) * u, -(0.2 + J(0.08)) * u, (-0.12 + J(0.12)) * u))
+                    pts += [last, q1, q2, q3]
+                else:
+                    pts.append(S(t0 + 72, s0 * 1.1 + J(4), 0.14 + J(0.03)))
+                if len(pts) >= 2:
+                    locks.append((pts, (0.07 + J(0.012)) * u))
         for sx in (1, -1):
-            for q in range(4):
-                E('braid%d.%d' % (q, sx), (sx * (0.1 + 0.015 * q), 0.34, -0.52 - 0.13 * q), (0.075 - 0.01 * q,) * 3, REG['hair'])
-            E('braidring.%d' % sx, (sx * 0.15, 0.34, -1.03), (0.045,) * 3, REG['metal'])
-            E('tache.%d' % sx, (sx * 0.07, hd['surf'](sx * 0.07, -0.21) + 0.01, -0.215), (0.075, 0.03, 0.028), REG['hair'], (sx * 0.5, 0, 1))
+            for q in range(2):
+                a = W((sx * 0.33, yoff - 0.13 - 0.07 * q, 0.12))
+                locks.append(([a, W((sx * 0.41, yoff - 0.17 - 0.06 * q, -0.22)), W((sx * (0.5 + 0.05 * q), yoff - 0.1 - 0.1 * q, -0.68)),
+                               W((sx * (0.55 + 0.06 * q), yoff + 0.04 - 0.16 * q, -1.02 - 0.1 * q))], 0.066 * u))
+    elif style == 'short':
+        # Eumenes: short and thick, parted on one side and pushed back off the brow in overlapping locks, the ends tousled;
+        # two strands break forward over the forehead
+        part = -24
+        for ri, t0 in enumerate((el_f + 2, el_f + 14, el_f + 28, el_f + 44, el_f + 62, el_f + 82, el_f + 104, el_f + 126)):
+            nloc = 11 if ri < 5 else 9
+            for i in range(nloc):
+                s0 = -80 + 160 * (i + (0.5 if ri % 2 else 0.0)) / nloc + J(4)          # each row sits in the gaps of the one before
+                tq = t0 + J(4)
+                if not haired(tq, s0):
+                    continue
+                away = (1 if s0 > part else -1) * max(0.0, 1 - ri / 3.0)        # the front rows comb away from the parting
+                reach = 1.0 + J(0.2)
+                pts = [S(tq, s0, 0.02), S(tq + 20 * reach, s0 + away * 9 + J(2), 0.06 + J(0.01)), S(tq + 42 * reach, s0 + away * 17 + J(3), 0.065),
+                       S(min(tq + 64 * reach, 208), s0 + away * 22 + J(4), 0.04 + abs(J(0.05)))]
+                locks.append((pts, (0.068 + J(0.01)) * u))
+        for q, (sa, sb) in enumerate(((-12, 4), (-20, -6))):
+            locks.append(([S(el_f + 5, sa, 0.04), S(el_f - 4, sa + 5, 0.075), S(el_f - 13, sb - 2, 0.06), S(el_f - 21 + 4 * q, sb + 3, 0.04)], 0.036 * u))
+    else:
+        # the rest for now: longer hair combed straight back
+        for ri, t0 in enumerate((el_f + 2, el_f + 16, el_f + 32, el_f + 50, el_f + 70, el_f + 92, el_f + 114)):
+            for i in range(12):
+                s0 = -82 + 164 * i / 11 + J(3)
+                if not haired(t0, s0):
+                    continue
+                locks.append(([S(t0, s0, 0.03), S(t0 + 20, s0 * 1.02, 0.085), S(t0 + 42, s0 * 1.04, 0.085), S(min(t0 + 66, 205), s0 * 1.05, 0.05 + abs(J(0.03)))],
+                              (0.055 + J(0.008)) * u))
+    strands(ch + '_hair', locks, REG['hair'], rig, 'head', flat=0.36, flat_dir=outward)
+    # eyebrows: one tapered lock each, thick by the nose and drawn out to a point
+    sl = hp['slant']
+    brows = []
+    for sx in (1, -1):
+        pts = []
+        for bx, bz in ((0.032, 0.094 - 0.034 * sl), (0.09, 0.112 - 0.012 * sl), (0.165, 0.121), (0.228, 0.104)):
+            pts.append(W((sx * bx, hd['surf'](sx * bx, bz, 0.012) + 0.006, bz)))
+        brows.append((pts, 0.016 * u))
+    strands(ch + '_brows', brows, REG['hair'], rig, 'head', flat=0.5, flat_dir=lambda c: Vector((0, 1, 0)))
+    if ch == 'tank':
+        # Stumper's beard: tapered locks rooted along the jaw from ear to ear in two layers, longest at the chin where it
+        # splits into two points, and a heavy moustache swept out and down past the corners of the mouth
+        # the body of the beard lies on the face with a clean trimmed line across the cheek and round the mouth;
+        # the locks grow out of it, so no lock begins as a separate knob
+        def beard_field(x, y, z):
+            cheek = -0.2 + 0.19 * np.clip(np.abs(x) / 0.3, 0, 1.2) ** 1.6 + 0.3 * np.clip((0.12 - y) / 0.12, 0, 1) ** 2   # up the cheek and into the sideburn
+            mouth = 1 - np.sqrt((x / 0.124) ** 2 + ((z + 0.3) / 0.054) ** 2)                                         # > 0 inside the mouth
+            return np.maximum(np.maximum(z - cheek, mouth * 0.06), -(y + 0.04))
+        face_patch(hd, rig, ch, ch + '_beardbase', beard_field, 0.014, REG['hair'])
+        beard = []
+        jaw_t = lambda s_: -60 + 22 * (abs(s_) / 80.0) ** 1.3
+        for layer, (dt, nloc, lo, hi, off) in enumerate(((0, 17, 0.24, 0.52, 0.0), (-9, 14, 0.2, 0.42, 0.5))):
+            for i in range(nloc):
+                s0 = -80 + 160 * (i + off) / (nloc - 1 + 2 * off) + J(3)
+                if abs(s0) > 72 and layer:
+                    continue
+                r0 = S(jaw_t(s0) + dt + J(5), s0, 0.0)                              # rooted inside the body of the beard, never in a neat row
+                nr = outward(r0)
+                ln = (lo + (hi - lo) * max(0.0, 1 - abs(s0) / 80.0) ** 1.2) * (1 + J(0.22)) * u
+                fork = (1 if s0 >= 0 else -1) * 0.075 * u * (1 - abs(s0) / 80.0)     # the chin locks part into two points
+                beard.append(([r0, r0 + nr * 0.03 * u + Vector((0, 0, -0.32 * ln)), r0 + nr * 0.04 * u + Vector((fork * 0.5, 0, -0.7 * ln)),
+                               r0 + nr * 0.012 * u + Vector((fork - r0.x * 0.22, 0.03 * u, -ln))], (0.044 + J(0.006)) * u))
+        for sx in (1, -1):
+            for q in range(2):
+                y0 = hd['surf'](sx * 0.025, -0.228, 0.01)
+                beard.append(([W((sx * 0.012, y0 + 0.012, -0.226 - 0.006 * q)), W((sx * 0.085, y0 + 0.012, -0.236 - 0.008 * q)),
+                               W((sx * 0.15, y0 - 0.012, -0.29 - 0.02 * q)), W((sx * (0.175 + 0.012 * q), y0 - 0.04, -0.4 - 0.06 * q))], (0.034 - 0.004 * q) * u))
+        strands(ch + '_beard', beard, REG['hair'], rig, 'head', flat=0.5, flat_dir=outward, profile='wisp')
     if ch == 'coach':
-        E('goatee', (0, hd['surf'](0, -0.42) + 0.0, -0.45), (0.06, 0.035, 0.09), REG['hair'])
-    if ch == 'eum':                      # an old cut down the cheek
-        E('scar', (0.2, hd['surf'](0.2, -0.1) + 0.004, -0.1), (0.012, 0.012, 0.12), REG['eye'], (0.4, 0, 1))
+        y0 = hd['surf'](0, -0.42)
+        strands(ch + '_goatee', [([W((sx * 0.03, y0 + 0.01, -0.4)), W((sx * 0.025, y0 + 0.03, -0.5)), W((sx * 0.01, y0 + 0.02, -0.62))], 0.045 * u) for sx in (1, -1)],
+                REG['hair'], rig, 'head', flat=0.7, flat_dir=outward)
 
 
 def face_and_hair(B, rig, ch):
@@ -1054,7 +1516,13 @@ def face_and_hair(B, rig, ch):
 _MATS = {}
 
 
+CAST = True          # high-res pass: light the figure with a real sun so forms cast shadows on each other (jaw on neck, brow on eye, arm on chest)
+HALF = (KEY + Vector((0, -1, 0))).normalized()     # half-way between the key light and the camera: where hair catches a highlight
+
+
 def material(region):
+    """The ID shader. Red = which material. Green = which tone: 0 shadow, 1 mid, 2 light, 3 rim / highlight.
+    Tone comes from the key light (with cast shadows in the high-res pass); the rim light is drawn from the normal alone."""
     if region in _MATS:
         return _MATS[region]
     m = bpy.data.materials.new('id%d' % region)
@@ -1068,43 +1536,59 @@ def material(region):
     geo = N('ShaderNodeNewGeometry')
     comb = N('ShaderNodeCombineXYZ')
     nt.links.new(em.outputs[0], out.inputs[0])
-    # tone: 0 shadow, 1 mid, 2 light, 3 rim
-    dk = N('ShaderNodeVectorMath'); dk.operation = 'DOT_PRODUCT'; dk.inputs[1].default_value = KEY
-    dr = N('ShaderNodeVectorMath'); dr.operation = 'DOT_PRODUCT'; dr.inputs[1].default_value = RIM
-    dv = N('ShaderNodeVectorMath'); dv.operation = 'DOT_PRODUCT'
-    nt.links.new(geo.outputs['Normal'], dk.inputs[0])
-    nt.links.new(geo.outputs['Normal'], dr.inputs[0])
+
+    def dot(vec):
+        n = N('ShaderNodeVectorMath')
+        n.operation = 'DOT_PRODUCT'
+        n.inputs[1].default_value = vec
+        nt.links.new(geo.outputs['Normal'], n.inputs[0])
+        return n.outputs['Value']
+
+    def math_(op, a, b=None):
+        n = N('ShaderNodeMath')
+        n.operation = op
+        for k, v in enumerate((a, b)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                n.inputs[k].default_value = v
+            else:
+                nt.links.new(v, n.inputs[k])
+        return n.outputs[0]
+
+    if CAST and K > 1:        # how much key light actually arrives here: N.L, cut to nothing where something stands in the way
+        diff = N('ShaderNodeBsdfDiffuse')
+        diff.inputs['Color'].default_value = (1, 1, 1, 1)
+        s2r = N('ShaderNodeShaderToRGB')
+        nt.links.new(diff.outputs[0], s2r.inputs[0])
+        bw = N('ShaderNodeRGBToBW')
+        nt.links.new(s2r.outputs['Color'], bw.inputs[0])
+        lit = bw.outputs[0]
+    else:
+        lit = dot(KEY)
+    tone = math_('ADD', math_('GREATER_THAN', lit, 0.08), math_('GREATER_THAN', lit, 0.6))
+    dv = N('ShaderNodeVectorMath')
+    dv.operation = 'DOT_PRODUCT'
     nt.links.new(geo.outputs['Normal'], dv.inputs[0])
     nt.links.new(geo.outputs['Incoming'], dv.inputs[1])
-    g1 = N('ShaderNodeMath'); g1.operation = 'GREATER_THAN'; g1.inputs[1].default_value = 0.08
-    g2 = N('ShaderNodeMath'); g2.operation = 'GREATER_THAN'; g2.inputs[1].default_value = 0.6
-    nt.links.new(dk.outputs['Value'], g1.inputs[0])
-    nt.links.new(dk.outputs['Value'], g2.inputs[0])
-    tone = N('ShaderNodeMath'); tone.operation = 'ADD'
-    nt.links.new(g1.outputs[0], tone.inputs[0])
-    nt.links.new(g2.outputs[0], tone.inputs[1])
-    r1 = N('ShaderNodeMath'); r1.operation = 'GREATER_THAN'; r1.inputs[1].default_value = 0.42
-    nt.links.new(dr.outputs['Value'], r1.inputs[0])
-    r2 = N('ShaderNodeMath'); r2.operation = 'LESS_THAN'; r2.inputs[1].default_value = 0.42
-    ab = N('ShaderNodeMath'); ab.operation = 'ABSOLUTE'
-    nt.links.new(dv.outputs['Value'], ab.inputs[0])
-    nt.links.new(ab.outputs[0], r2.inputs[0])
-    rim = N('ShaderNodeMath'); rim.operation = 'MULTIPLY'
-    nt.links.new(r1.outputs[0], rim.inputs[0])
-    nt.links.new(r2.outputs[0], rim.inputs[1])
-    # final tone = rim ? 3 : tone
-    mix = N('ShaderNodeMix'); mix.data_type = 'FLOAT'
-    nt.links.new(rim.outputs[0], mix.inputs['Factor'])
-    nt.links.new(tone.outputs[0], mix.inputs[2])
+    rim = math_('MULTIPLY', math_('GREATER_THAN', dot(RIM), 0.42), math_('LESS_THAN', math_('ABSOLUTE', dv.outputs['Value']), 0.42))
+    if region == REG['hair'] and K > 1:      # hair: a bright band where each lock turns to the light
+        spec = math_('MULTIPLY', math_('GREATER_THAN', dot(HALF), 0.9), math_('GREATER_THAN', lit, 0.3))
+        rim = math_('MAXIMUM', rim, spec)
+    mix = N('ShaderNodeMix')
+    mix.data_type = 'FLOAT'
+    nt.links.new(rim, mix.inputs['Factor'])
     mix.inputs[3].default_value = 3.0
-    if region in (REG['glow'], REG['eye'], REG['white'], REG['iris']):
+    if region in (REG['glow'], REG['eye'], REG['white'], REG['iris']):       # these keep one flat tone
         mix.inputs[2].default_value = 2.0
-        for l in list(nt.links):
-            if l.to_node == mix and l.to_socket == mix.inputs[2]:
-                nt.links.remove(l)
         if region in (REG['eye'], REG['white'], REG['iris']):
             mix.inputs[3].default_value = 2.0
-    g = N('ShaderNodeMath'); g.operation = 'MULTIPLY_ADD'; g.inputs[1].default_value = 0.2; g.inputs[2].default_value = 0.2
+    else:
+        nt.links.new(tone, mix.inputs[2])
+    g = N('ShaderNodeMath')
+    g.operation = 'MULTIPLY_ADD'
+    g.inputs[1].default_value = 0.2
+    g.inputs[2].default_value = 0.2
     nt.links.new(mix.outputs[0], g.inputs[0])
     comb.inputs[0].default_value = region / 16.0
     nt.links.new(g.outputs[0], comb.inputs[1])
@@ -1142,8 +1626,34 @@ def setup_render(ch):
     sc.render.image_settings.color_mode = 'RGBA'
     sc.render.image_settings.color_depth = '8'
     sc.world = sc.world or bpy.data.worlds.new('w')
-    sc.world.use_nodes = False
+    try:                                   # no ambient light at all: shadow means shadow
+        sc.world.use_nodes = True
+        for n in sc.world.node_tree.nodes:
+            if n.type == 'BACKGROUND':
+                n.inputs['Color'].default_value = (0, 0, 0, 1)
+                n.inputs['Strength'].default_value = 0.0
+    except Exception:
+        pass
     sc.world.color = (0, 0, 0)
+    if CAST and K > 1:                     # the key light as a real sun (strength pi makes a white surface read exactly N.L)
+        ld = bpy.data.lights.new('key', 'SUN')
+        ld.energy = math.pi
+        ld.angle = 0.0
+        ld.use_shadow = True
+        for k, v in (('shadow_filter_radius', 0.0), ('shadow_maximum_resolution', 0.0005), ('use_shadow_jitter', False)):
+            try:
+                setattr(ld, k, v)
+            except Exception:
+                pass
+        lo = link(bpy.data.objects.new('key', ld))
+        lo.rotation_mode = 'QUATERNION'
+        lo.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(KEY)
+        try:
+            sc.eevee.use_shadows = True
+            sc.eevee.shadow_ray_count = 1
+            sc.eevee.shadow_step_count = 6
+        except Exception:
+            pass
     # ink: Freestyle draws the silhouette, inner contours, creases and the borders between materials
     sc.render.use_freestyle = True
     sc.render.line_thickness_mode = 'ABSOLUTE'
@@ -1171,7 +1681,7 @@ def setup_render(ch):
         fs.kr_derivative_epsilon = 0.0
         fs.sphere_radius = 1.0
         fs.use_smoothness = True
-        fs.use_suggestive_contours = True
+        fs.use_suggestive_contours = False
         fs.use_ridges_and_valleys = False
         fs.crease_angle = math.radians(140)
         while len(fs.linesets) > 1:
@@ -1183,7 +1693,7 @@ def setup_render(ch):
         for k in ('silhouette', 'border', 'contour', 'material_boundary', 'edge_mark', 'external_contour'):
             setattr(l2, 'select_' + k, False)
         l2.select_crease = True
-        l2.select_suggestive_contour = True
+        l2.select_suggestive_contour = False   # these wander on sculpted skin; cast shadows and creases carry the anatomy instead
         l2.select_ridge_valley = False     # too scratchy on sculpted forms
         l2.linestyle.use_length_min = True  # drop specks: only strokes long enough to read as a drawn line
         l2.linestyle.length_min = 2.5 * K * SS
@@ -1293,19 +1803,26 @@ class Poser:
 STATE = {}
 
 
-def build(ch):
+def build(ch, parts=('dress', 'hands', 'feet', 'head')):
+    """Build a fighter. `parts` can leave pieces out, to work on one extremity at a time."""
     t0 = time.time()
     clear()
     _MATS.clear()
+    _TAPER.clear()
     B = Body(ch)
     rig = build_armature(B)
     body = build_body_mesh(B, rig)
     mat(body, REG['skin'])
     skin(body, rig)
-    dress(B, body, rig)
+    if 'dress' in parts:
+        dress(B, body, rig)
     if K > 1:
-        hands_and_feet(B, rig)
-        hair2(B, rig, ch, head_mesh(B, rig, ch))
+        if 'hands' in parts:
+            hands(B, rig)
+        if 'feet' in parts:
+            feet(B, rig)
+        if 'head' in parts:
+            hair2(B, rig, ch, head_mesh(B, rig, ch))
     else:
         face_and_hair(B, rig, ch)
     # one turn-table empty holds the whole fighter: it yaws them toward the camera and places them on the floor
@@ -1313,7 +1830,7 @@ def build(ch):
     turn.rotation_euler = (0, 0, -(math.pi / 2 + YAW))
     rig.parent = turn
     setup_render(ch)
-    STATE.update(ch=ch, B=B, rig=rig, body=body, turn=turn, poser=Poser(B, rig, turn))
+    STATE.update(ch=ch, B=B, rig=rig, body=body, turn=turn, poser=Poser(B, rig, turn), parts=tuple(parts))
     return dict(ch=ch, u=round(B.u, 2), height=round(B.H, 1), seconds=round(time.time() - t0, 1),
                 verts=len(body.data.vertices), objects=len(bpy.data.objects))
 
@@ -1483,10 +2000,10 @@ def sheet_chunk(ch, n=25):
     return dict(ch=ch, k=JOB['k'], n=len(JOB['cells']), done=JOB['done'], seconds=round(time.time() - t0, 1))
 
 
-def closeup(ch, bone, name, yaw=40, span=3.0, size=420, f=None, hands=None, off=(0, 0, 0), tilt=0):
+def closeup(ch, bone, name, yaw=40, span=3.0, size=420, f=None, hands=None, off=(0, 0, 0), tilt=0, parts=None):
     """Close-up of one part: frame `span` head-heights around a bone, seen from `yaw` degrees off profile."""
-    if STATE.get('ch') != ch:
-        build(ch)
+    if STATE.get('ch') != ch or (parts is not None and STATE.get('parts') != tuple(parts)):
+        build(ch, parts) if parts is not None else build(ch)
     B, turn, sc, rig = STATE['B'], STATE['turn'], bpy.context.scene, STATE['rig']
     keep = (tuple(turn.rotation_euler), sc.camera.location.copy(), sc.camera.data.ortho_scale, sc.render.resolution_x, sc.render.resolution_y)
     turn.rotation_euler = (math.radians(tilt), 0, -(math.pi / 2 + math.radians(yaw)))

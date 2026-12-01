@@ -33,3 +33,23 @@ python3 blender/finish.py ace <folder with ace_id.png, ace_anchors.json, ace_por
 ```
 
 Designs (body build, outfit pieces, hair) are the `DESIGN` table at the top of `fighters.py`.
+
+## High-resolution pass (`hires(k, ss)`)
+
+Call `hires(3, 3)` (or higher for close-ups) before `build()` to switch on the detailed parts:
+
+- **Head**: one shared template (`head_shape`), sculpted from a fine sphere. Above the eye line it is a dome; below it the
+  head is defined slice by slice (half-width, depth to the face, depth to the back of the skull), with smooth pushes for
+  brow, nose, cheekbones, lips and chin, steep-sided cuts for the eye openings and the mouth, and an underside plane that
+  gives the jaw a real lower edge over a set-back neck. `HEADS` holds each fighter's variations (jaw, cheekbones, brow
+  slant, lids, snarl, hairline). Shaded smooth with edges sharper than 35 degrees kept crisp, plus a Weighted Normal modifier.
+- **Eyes and teeth** sit inside the head: eyeballs behind the lids, teeth behind the lips.
+- **Hair, brows and beards** (`strands`): Bezier splines with `bevel_depth` and a taper object, pressed flat against the
+  head so they overlap in layers, over a scalp layer with a clean hairline. A beard's body is a patch of the face surface
+  (`face_patch`) whose edge is slid onto an exact trim line.
+- **Hands**: finger and thumb bones; a fused palm and continuous tapered fingers skinned to them. `HANDS` holds the four
+  combat poses (fist, open, spear, palm) and `Poser.pose(f, hands=(...))` chooses one per hand.
+- **Feet**: heel, outer edge, instep, ball and ankle bones sculpted into the body with an open arch; five separate toes;
+  boots get a sole cut to the footprint, a toe box and ankle creases.
+- **Light**: the key light is a real sun, so forms cast shadows on each other; hair gets a highlight band.
+- `closeup(ch, bone, name, ...)` renders one part in isolation; `build(ch, parts=(...))` builds only what is needed.
