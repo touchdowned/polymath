@@ -12,12 +12,15 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 APP = os.path.join(HERE, '..', '..', '..', 'app', 'fighter.js')
-HAIR = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22', 'eum': '#3a2a1c', 'base': '#2a2018'}
+HAIR = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#6b3418', 'eum': '#3a2a1c', 'base': '#2a2018'}
 IRIS = {'tank': '#6a4a20', 'eum': '#3f6a4a', 'coach': '#4a7fb5'}
-METAL = {'eum': '#c08a3e'}                      # bronze
+METAL = {'eum': '#c08a3e', 'tank': '#7b7d86'}
+LEATHER = {'tank': '#5e3d28'}
+# the high-res look repaints a fighter's first colourway without touching the game's palette table
+LOOK = {'tank': ['#de8d55', '#1f7a6d', '#262b3a', '#f0a81e', '#1a1a1a']}                      # bronze
 EXTRA = {'eum': [['#b98058', '#a3262b', '#5a4632', '#cfc3a6', '#4a2f1c']],
          'base': [['#c08a60', '#3a4a66', '#3a4a66', '#d8d2c4', '#2a2a34']]}   # fighters not yet in the game
-REG = dict(skin=1, top=2, pants=3, accent=4, dark=5, hair=6, eye=7, metal=8, glow=9, top2=10, sole=11, white=12, iris=13)
+REG = dict(skin=1, top=2, pants=3, accent=4, dark=5, hair=6, eye=7, metal=8, glow=9, top2=10, sole=11, white=12, iris=13, leather=14)
 
 
 def hexc(h):
@@ -30,6 +33,8 @@ def palettes():
                         capture_output=True, text=True, check=True).stdout
     d = json.loads(js)
     d.update({k: v for k, v in EXTRA.items() if k not in d})
+    for k, v in LOOK.items():
+        d[k] = [v] + list(d[k][1:])
     return d
 
 
@@ -43,16 +48,16 @@ def bases(ch, pal):
     dark = np.maximum(p[4], hexc('#2b2b36'))
     b = {REG['skin']: p[0], REG['top']: p[1], REG['pants']: p[2], REG['accent']: p[3], REG['dark']: dark,
          REG['hair']: hexc(HAIR[ch]), REG['eye']: hexc('#1a0f14'), REG['metal']: hexc(METAL.get(ch, '#b9bfcc')),
-         REG['glow']: p[3] * 0.4 + 255 * 0.6, REG['white']: hexc('#efe6da'), REG['iris']: hexc(IRIS.get(ch, '#5a3a22')), REG['top2']: p[1] * 0.55 + dark * 0.2, REG['sole']: dark}
+         REG['glow']: p[3] * 0.4 + 255 * 0.6, REG['white']: hexc('#efe6da'), REG['iris']: hexc(IRIS.get(ch, '#5a3a22')), REG['top2']: p[1] * 0.55 + dark * 0.2, REG['sole']: dark, REG['leather']: hexc(LEATHER.get(ch, '#5e3d28'))}
     return b
 
 
-COOL, WARM, RIMC = hexc('#2c2350'), hexc('#fff1c8'), hexc('#fff8e8')
+COOL, WARM, RIMC, DEEP = hexc('#2c2350'), hexc('#fff1c8'), hexc('#fff8e8'), hexc('#1c1020')
 
 
 def tones(c):
     """shadow, mid, light, rim for one base colour"""
-    sh = c * 0.5 * 0.78 + COOL * 0.22
+    sh = c * 0.4 * 0.8 + DEEP * 0.2          # deep, near-black shadow shapes
     li = np.minimum(255, c * 1.25 * 0.85 + WARM * 0.15 + 10)
     rim = c * 0.45 + RIMC * 0.55
     return [sh, c, li, rim]

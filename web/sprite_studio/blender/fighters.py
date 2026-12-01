@@ -39,16 +39,18 @@ STANCE = {
     'ace':   [16, 6, 54, 92, 12, 122, 46, -58, -18, -46, 0, 0, 0],
     'jab':   [10, 4, 44, 104, 4, 128, 40, -50, -22, -40, 0, 0, 0],
     'coach': [-3, -9, 86, 8, 8, 14, 18, -16, -14, -6, 0, 0, 0],        # tall and side-on: lead palm out, rear arm loose, chin up
-    'tank':  [36, 18, 66, 26, -16, 100, 56, -68, -36, -44, 0, 0, 0],   # wrestler's crouch: one hand reaching to grab, the other cocked at the hip
+    # wide, deep wrestler's crouch: knees turned out, back hunched, lead hand reaching to grab, rear fist cocked low by the thigh.
+    # A 14th entry spreads the limbs sideways: legs / arms = (upper, lower) for the lead limb then the rear one.
+    'tank':  [32, 24, 70, 14, -24, 62, 64, -74, -42, -14, 0, 0, 0, dict(legs=(0.3, 0.05, 0.12, 0.1), arms=(0.3, 0.1, 0.5, 0.2))],
     'eum':   [22, 6, 80, 12, -10, 130, 60, -72, -46, -8, 0, 0, 0],     # long lunge: spear hand out, rear fist at the ribs, back leg straight
 }
 YAW = math.radians(40)                   # how far the fighter turns from profile toward the camera
-KEY = Vector((-0.85, -0.35, 0.85)).normalized()   # warm key light: upper left, in front
+KEY = Vector((0.45, -0.6, 0.78)).normalized()    # warm key light: above, in front of the fighter, toward the viewer
 HEAD_Y = 0.08                            # the skull rides forward of the neck's axis, in head heights
-RIM = Vector((0.85, 0.9, 0.45)).normalized()     # rim light: behind, right
+RIM = Vector((-0.85, 0.9, 0.45)).normalized()    # rim light: behind the fighter
 
 # material ids (red channel); colour.py maps them to each colourway
-REG = dict(skin=1, top=2, pants=3, accent=4, dark=5, hair=6, eye=7, metal=8, glow=9, top2=10, sole=11, white=12, iris=13)
+REG = dict(skin=1, top=2, pants=3, accent=4, dark=5, hair=6, eye=7, metal=8, glow=9, top2=10, sole=11, white=12, iris=13, leather=14)
 
 # ------------------------------------------------------------------ designs
 # shoulder: shoulder-joint width in heads; mass: muscle size; waist, hip: girth; neck; legs: leg length in heads
@@ -63,10 +65,10 @@ DESIGN = {
     'eum':   dict(shoulder=2.35, mass=1.18, chest=1.12, waist=0.93, hip=1.0, neck=1.1, arm=1.12, thigh=1.1, legs=4.1, heads=7.8,
                   hair='short', hands=('spear', 'fist'), outfit=['tunic', 'pteruges', 'harness', 'pauldron', 'knucklewraps', 'greaves', 'sandals', 'cloak']),
     'tank':  dict(shoulder=2.95, mass=1.45, chest=1.45, waist=1.35, hip=1.3, neck=1.6, arm=1.45, thigh=1.45, legs=3.95, heads=8.0,
-                  hair='mane', head=1.3, traps=1.0, hands=('open', 'fist'), outfit=['singlet', 'cuffs', 'boots2', 'liftbelt', 'chain']),
+                  hair='mane', head=1.3, traps=1.0, hands=('open', 'fist'), outfit=['exomis', 'cuffs2', 'boots2', 'champbelt', 'drape']),
 }
 DESIGN['base'] = dict(DESIGN['eum'], hair='short', hands=('fist', 'fist'), outfit=['shorts'])     # the bare template body: used to check hands and feet
-HAIRCOL = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#5a3a22', 'eum': '#3a2a1c', 'base': '#2a2018'}
+HAIRCOL = {'ace': '#1d1410', 'jab': '#e0a040', 'coach': '#2b2228', 'tank': '#6b3418', 'eum': '#3a2a1c', 'base': '#2a2018'}
 if 'eum' not in CELLS['chars']:   # until the game has his move data, Eumenes borrows Boss's frames at his own size
     CELLS['chars']['eum'] = dict(body=dict(CELLS['chars']['ace']['body'], h=1.08), frame=[144, 144, 72, 136], frames=CELLS['chars']['ace']['frames'])
 CELLS['chars'].setdefault('base', CELLS['chars']['eum'])
@@ -846,6 +848,80 @@ def dress(B, body, rig):
         sg = shell(body, 'singlet', singlet, 0.2, REG['top'])
         stripe(sg, B, REG['accent'])
         out.append(sg)
+    if 'exomis' in O:    # a wrestler's one-shoulder singlet, bordered in a gold Greek key
+        NECK = lambda x: z['waist'] + 0.25 * u + (0.75 * u - x) * 0.72        # the neckline climbs from the lead hip to the rear shoulder
+        SX0, SX1 = -min(B.sh - 0.08 * u, 0.95 * u), -0.22 * u                  # the strap, between these two lines
+        hem = {}
+        for sd in ('R', 'L'):
+            tb = EB['thigh.' + sd]
+            hem[sd] = (tb.head_local, tb.head_local.lerp(tb.tail_local, 0.4).z)
+
+        def exo(i, co, b):
+            nm = b.split('.')[0]
+            if nm in torso:
+                if SX0 < (-co.x) < SX1 and co.z > NECK(SX1) - 0.02 * u:
+                    return True
+                return co.z < NECK(max((-co.x), SX1)) and (-co.x) > SX0 - 0.3 * u or co.z < z['waist'] + 0.2 * u
+            return nm == 'thigh' and co.z > hem[sideb(b)][1]
+        sg = shell(body, 'singlet', exo, 0.22, REG['top'], folds=0.22)
+        bpy.context.view_layer.objects.active = sg
+        sub = sg.modifiers.new('fine', 'SUBSURF')
+        sub.levels = sub.render_levels = 1
+        sub.subdivision_type = 'SIMPLE'
+        bpy.ops.object.modifier_move_to_index(modifier='fine', index=0)
+        bpy.ops.object.modifier_apply(modifier='fine')
+        sg.data.materials.append(material(REG['accent']))
+        Wd, Pd = 0.4 * u, 0.44 * u
+
+        def key(s_, t):
+            if t < 0 or t > Wd:
+                return False
+            bq = t / Wd
+            if bq < 0.16 or bq > 0.84:
+                return True
+            a, bb = (s_ / Pd) % 1.0, (bq - 0.16) / 0.68
+            return (a < 0.16 and bb > 0.22) or (bb > 0.78 and a < 0.74) or (0.58 < a < 0.74 and bb > 0.4) or (0.4 < bb < 0.6 and 0.32 < a < 0.74)
+        for pl in sg.data.polygons:
+            c0_ = pl.center
+            c = Vector((-c0_.x, c0_.y, c0_.z))
+            on = False
+            for sd in ('R', 'L'):
+                hd_, hz = hem[sd]
+                if c.z < hz + Wd + 0.3 * u and abs(c0_.x - hd_.x) < 0.9 * u and c.z < z['hip']:
+                    on = on or key(math.atan2(c.y - hd_.y, c0_.x - hd_.x) * 0.5 * u * D['thigh'], c.z - hz - 0.04 * u)
+            if c.z > z['waist'] + 0.2 * u:
+                if SX0 < c.x < SX1 and c.z > NECK(SX1):
+                    on = on or key(c.z, min(c.x - SX0, SX1 - c.x) * 1.0 if (SX1 - SX0) > 2 * Wd else (c.x - SX0))
+                elif c.x >= SX1:
+                    on = on or key(c.x * 1.23, (NECK(c.x) - c.z) * 0.81)
+            pl.material_index = 1 if on else 0
+        out.append(sg)
+    if 'champbelt' in O: # a wide flat championship belt: leather, an iron plate at the front with a laurel ring
+        zb, hb = z['waist'] - 0.2 * u, 0.26 * u
+        out.append(shell(body, 'champbelt', lambda i, co, b: b.split('.')[0] in torso and abs(co.z - zb) < hb, 0.75, REG['leather']))
+        for dz in (hb, -hb):
+            out.append(shell(body, 'beltrim%d' % (dz > 0), lambda i, co, b, dz=dz: b.split('.')[0] in torso and abs(co.z - zb - dz * 0.92) < 0.05 * u, 1.0, REG['dark']))
+        fy = max([v.co.y for v in body.data.vertices if abs(v.co.x) < 0.2 * u and abs(v.co.z - zb) < hb] or [0.8 * u])
+        slab('plate', (0, fy + 0.09 * u, zb), (0.42 * u, 0.06 * u, 0.32 * u), REG['metal'], rig, 'pelvis')
+        slab('plate2', (0, fy + 0.15 * u, zb), (0.34 * u, 0.03 * u, 0.25 * u), REG['dark'], rig, 'pelvis')
+        ring('laurel', (0, fy + 0.19 * u, zb), (0, 1, 0), 0.16 * u, 0.035 * u, REG['accent'], rig, 'pelvis', segs=16)
+        ellipsoid('boss', (0, fy + 0.19 * u, zb), (0.07 * u, 0.04 * u, 0.09 * u), REG['metal'], rig, 'pelvis')
+        for sx in (1, -1):
+            for q in (1, 2):
+                xs = sx * (0.42 + 0.3 * q) * u
+                ys = max([v.co.y for v in body.data.vertices if abs(v.co.x - xs) < 0.12 * u and abs(v.co.z - zb) < hb] or [0.5 * u])
+                ellipsoid('stud%d%d' % (sx, q), (xs, ys + 0.06 * u, zb), (0.06 * u,) * 3, REG['metal'], rig, 'pelvis')
+    if 'drape' in O:     # a heavy iron chain slung from hip to hip, sagging across the front
+        zb = z['waist'] - 0.5 * u
+        n = 13
+        for k in range(n):
+            a = math.radians(-82 + 164 * k / (n - 1))
+            xs = math.sin(a) * 0.86 * u * D['hip']
+            ys = max([v.co.y for v in body.data.vertices if abs(v.co.x - xs) < 0.14 * u and abs(v.co.z - zb) < 0.3 * u] or [0.5 * u])
+            p = Vector((xs, ys + 0.1 * u, zb - 0.62 * u * math.cos(a) ** 1.4))
+            tang = Vector((math.cos(a), 0, 0.62 * 1.4 * math.sin(a) * math.cos(a) ** 0.4)).normalized()
+            ax = Vector((0, 1, 0)) if k % 2 == 0 else tang.cross(Vector((0, 1, 0)))
+            lk = ring('drape%d' % k, p, ax, 0.15 * u, 0.05 * u, REG['metal'], rig, 'pelvis', segs=12, oval=(1.0, 1.0))
     if 'pants' in O:     # loose trousers gathered at the ankle
         def pants(i, co, b):
             nm = b.split('.')[0]
@@ -890,6 +966,19 @@ def dress(B, body, rig):
                 q2 = ax.cross(q)
                 r0 = (q * math.cos(ang) + q2 * math.sin(ang))
                 cone('spike.' + sd + str(k), p + r0 * 0.33 * u * D['arm'], p + r0 * 0.6 * u * D['arm'], 0.07 * u, REG['metal'], rig, 'farm.' + sd)
+        if 'cuffs2' in O:      # oversized iron cuffs ringed with long spikes
+            fb = EB['farm.' + sd]
+            ax = (fb.tail_local - fb.head_local).normalized()
+            for tt, rr in ((0.66, 0.31), (0.86, 0.27)):
+                ring('cuff.%s%d' % (sd, tt * 100), fb.head_local.lerp(fb.tail_local, tt), ax, rr * u * D['arm'], 0.07 * u, REG['dark'], rig, 'farm.' + sd, flat=1.2)
+            p = fb.head_local.lerp(fb.tail_local, 0.76)
+            ring('cuff.' + sd, p, ax, 0.27 * u * D['arm'], 0.1 * u, REG['metal'], rig, 'farm.' + sd, flat=3.0)
+            q = ax.orthogonal().normalized()
+            q2 = ax.cross(q)
+            for k in range(6):
+                ang = (k + 0.5) / 6 * math.tau
+                r0 = q * math.cos(ang) + q2 * math.sin(ang)
+                cone('spike.' + sd + str(k), p + r0 * 0.34 * u * D['arm'], p + r0 * 0.66 * u * D['arm'], 0.085 * u, REG['metal'], rig, 'farm.' + sd)
         if 'knucklewraps' in O:
             out.append(shell(body, 'kwrap.' + sd, lambda i, co, b, sd=sd: b == 'hand.' + sd and t_on('hand.' + sd, co) < 0.85 or b == 'farm.' + sd and t_on('farm.' + sd, co) > 0.5,
                              0.18, REG['accent'], folds=0.2, fold_axis='X'))
@@ -907,15 +996,15 @@ def dress(B, body, rig):
         if 'shoes' in O:
             out.append(shell(body, 'shoe.' + sd, lambda i, co, b, sd=sd: b in ('foot.' + sd, 'toe.' + sd) or b == 'shin.' + sd and co.z < z['ankle'] + 0.1 * u, 0.18, REG['accent']))
         if 'boots' in O or 'boots2' in O:
-            out.append(shell(body, 'boot.' + sd, lambda i, co, b, sd=sd: b in ('foot.' + sd, 'toe.' + sd) or b == 'shin.' + sd and t_on('shin.' + sd, co) > (0.45 if 'boots2' in O else 0.7),
-                             0.32, REG['dark'] if 'boots2' not in O else REG['pants'], folds=0.2, fold_axis='X'))
+            out.append(shell(body, 'boot.' + sd, lambda i, co, b, sd=sd: b in ('foot.' + sd, 'toe.' + sd) or b == 'shin.' + sd and t_on('shin.' + sd, co) > (0.34 if 'boots2' in O else 0.7),
+                             0.32 if 'boots2' not in O else 0.45, REG['dark'] if 'boots2' not in O else REG['leather'], folds=0.2 if 'boots2' not in O else 0.5, fold_axis='X'))
             if 'boots2' in O:   # laces up the front
                 sb = EB['shin.' + sd]
                 kj_ = max(1.0, D['thigh'] * D['mass'] ** 0.5 * 0.8)
-                for k in range(5):
-                    tt = 0.52 + k * 0.095
-                    p = sb.head_local.lerp(sb.tail_local, tt) + Vector((0, (0.155 * kj_ + 0.035) * u, 0))
-                    ellipsoid('lace.' + sd + str(k), p, (0.1 * u, 0.022 * u, 0.02 * u), REG['accent'], rig, 'shin.' + sd, axis=(0.5 if k % 2 else -0.5, 0, 1))
+                for k in range(6):
+                    tt = 0.42 + k * 0.095
+                    p = sb.head_local.lerp(sb.tail_local, tt) + Vector((0, (0.155 * kj_ + 0.05) * u, 0))
+                    ellipsoid('lace.' + sd + str(k), p, (0.11 * u, 0.03 * u, 0.026 * u), REG['dark'], rig, 'shin.' + sd, axis=(0.5 if k % 2 else -0.5, 0, 1))
     if 'belt' in O or 'sash' in O:
         ring('belt', (0, 0.03 * u, z['waist'] - 0.25 * u), (0, 0, 1), 0.62 * u * D['waist'], 0.11 * u, REG['dark'] if 'belt' in O else REG['accent'], rig, 'pelvis', segs=32, flat=1.6)
     if 'liftbelt' in O:
@@ -968,7 +1057,7 @@ def stripe(ob, B, region):
 # length), slant (how hard the brows and lids angle down to the nose), lid (how far the lids close), nose, brow (ridge),
 # snarl (mouth open on clenched teeth), hair_el (height of the hairline at the forehead, in degrees above the eye line).
 HEADS = {
-    'tank':  dict(taper=0.27, jaw=0.05, cheek=0.016, long=0.98, slant=0.62, lid=0.38, nose=1.15, brow=1.35, snarl=1, hair_el=37),
+    'tank':  dict(taper=0.27, jaw=0.05, cheek=0.016, long=0.98, slant=0.62, lid=0.38, nose=1.15, brow=1.7, snarl=1, hair_el=37),
     'eum':   dict(taper=0.4, jaw=0.026, cheek=0.03, long=1.0, slant=0.36, lid=0.4, nose=1.0, brow=1.0, hair_el=42),
     'coach': dict(taper=0.45, jaw=0.014, cheek=0.034, long=1.06, slant=0.14, lid=0.3, nose=1.1, brow=0.9, hair_el=47),
     'ace':   dict(taper=0.36, jaw=0.03, cheek=0.022, long=1.0, slant=0.42, lid=0.4, nose=1.0, brow=1.1, hair_el=45),
@@ -1081,6 +1170,7 @@ _TAPER = {}
 
 TAPERS = {
     'lock': [(0.0, 0.5), (0.25, 1.0), (0.55, 0.8), (0.82, 0.42), (1.0, 0.0)],     # head hair: rooted, fullest a quarter along, drawn to a point
+    'chunk': [(0.0, 0.55), (0.18, 1.0), (0.55, 0.92), (0.84, 0.55), (1.0, 0.0)],   # a heavy mane: thick nearly to the end, then a jagged point
     'wisp': [(0.0, 0.3), (0.32, 1.0), (0.62, 0.72), (0.86, 0.34), (1.0, 0.0)],    # beard: thin where it leaves the skin
 }
 
@@ -1327,34 +1417,27 @@ def hair2(B, rig, ch, hd):
     if style in ('mane', 'crest'):
         # Stumper: a heavy mane raked straight back off a low hairline, falling in thick layered locks past the
         # shoulder blades, wind catching the ends; two locks drop behind each ear onto the shoulders
-        for ri, t0 in enumerate((el_f + 3, el_f + 17, el_f + 33, el_f + 51, el_f + 71, el_f + 93, el_f + 117)):
-            nloc = 11 if ri < 5 else 9
+        back = Vector((0, -1, 0))
+        for ri, t0 in enumerate((el_f + 4, el_f + 24, el_f + 46, el_f + 70, el_f + 96, el_f + 122, el_f + 146)):
+            nloc = 7 if ri % 2 == 0 else 6
             for i in range(nloc):
-                s0 = -80 + 160 * i / (nloc - 1) + J(4)
+                s0 = -74 + 148 * (i + (0.5 if ri % 2 else 0.0)) / (nloc - 0.5) + J(5)
                 if not haired(t0, s0):
                     continue
-                ts = [t0]
-                for dt_ in (20, 46, 74):
-                    if min(t0 + dt_, 198) - ts[-1] > 7:
-                        ts.append(min(t0 + dt_, 198))
-                pts = [S(tq, s0 * (1 + 0.03 * k) + (J(3) if k else 0), (0.03, 0.1, 0.11, 0.1)[min(k, 3)]) for k, tq in enumerate(ts[:3])]
-                if ri >= 2:                                    # these reach the back of the head and pour down it
-                    last = S(ts[-1], s0 * 1.08, 0.1) if len(ts) > 3 else pts.pop()
-                    side = math.sin(math.radians(s0))
-                    drop = 0.55 + 0.16 * ri + J(0.1)
-                    q1 = last + Vector((side * 0.1 * u, -0.1 * u, -0.38 * drop * u))
-                    q2 = q1 + Vector((side * 0.1 * u + J(0.04) * u, -0.14 * u, -0.5 * drop * u))
-                    q3 = q2 + Vector((J(0.06) * u, -(0.2 + J(0.08)) * u, (-0.12 + J(0.12)) * u))
-                    pts += [last, q1, q2, q3]
-                else:
-                    pts.append(S(t0 + 72, s0 * 1.1 + J(4), 0.14 + J(0.03)))
-                if len(pts) >= 2:
-                    locks.append((pts, (0.07 + J(0.012)) * u))
-        for sx in (1, -1):
-            for q in range(2):
-                a = W((sx * 0.33, yoff - 0.13 - 0.07 * q, 0.12))
-                locks.append(([a, W((sx * 0.41, yoff - 0.17 - 0.06 * q, -0.22)), W((sx * (0.5 + 0.05 * q), yoff - 0.1 - 0.1 * q, -0.68)),
-                               W((sx * (0.55 + 0.06 * q), yoff + 0.04 - 0.16 * q, -1.02 - 0.1 * q))], 0.066 * u))
+                r0 = S(t0, s0, 0.0)
+                nr = outward(r0)
+                side = Vector((math.sin(math.radians(s0)), 0, 0))
+                Ln = (0.8 + 0.34 * ri + J(0.25)) * u
+                p1 = r0 + nr * 0.13 * u + back * 0.1 * u
+                p2 = p1 + (nr * 0.55 + back * 0.6 + side * 0.25 + Vector((0, 0, 0.12 - 0.08 * ri))).normalized() * Ln * 0.36
+                p3 = p2 + (back * 0.75 + side * 0.55 + Vector((0, 0, -0.1 - 0.13 * ri + J(0.25)))).normalized() * Ln * 0.36
+                p4 = p3 + (back * 0.6 + side * (0.3 + J(0.3)) + Vector((0, 0, J(0.7) - 0.25))).normalized() * Ln * 0.3       # the ends flick: a jagged outline
+                locks.append(([r0, p1, p2, p3, p4], (0.15 + 0.008 * ri + J(0.02)) * u))
+        for sx in (1, -1):                                      # heavy locks that frame the brow and fall in front of the shoulders
+            for q in range(3):
+                a = S(el_f + 6 + 8 * q, sx * (38 + 16 * q), 0.0)
+                locks.append(([a, a + Vector((sx * 0.12 * u, 0.1 * u, 0.08 * u)), W((sx * (0.5 + 0.05 * q), yoff + 0.16 - 0.12 * q, -0.1 - 0.1 * q)),
+                               W((sx * (0.6 + 0.08 * q), yoff + 0.12 - 0.16 * q, -0.62 - 0.14 * q)), W((sx * (0.72 + 0.1 * q), yoff + 0.2 - 0.2 * q, -1.0 - 0.2 * q))], 0.11 * u))
     elif style == 'short':
         # Eumenes: short and thick, parted on one side and pushed back off the brow in overlapping locks, the ends tousled;
         # two strands break forward over the forehead
@@ -1382,7 +1465,10 @@ def hair2(B, rig, ch, hd):
                     continue
                 locks.append(([S(t0, s0, 0.03), S(t0 + 20, s0 * 1.02, 0.085), S(t0 + 42, s0 * 1.04, 0.085), S(min(t0 + 66, 205), s0 * 1.05, 0.05 + abs(J(0.03)))],
                               (0.055 + J(0.008)) * u))
-    strands(ch + '_hair', locks, REG['hair'], rig, 'head', flat=0.36, flat_dir=outward)
+    mane = style in ('mane', 'crest')
+    ho = strands(ch + '_hair', locks, REG['hair'], rig, 'head', flat=0.6 if mane else 0.36, flat_dir=outward, profile='chunk' if mane else 'lock')
+    if mane and ho:
+        ho.visible_shadow = False        # the mane must not black out the face and shoulders beneath it
     # eyebrows: one tapered lock each, thick by the nose and drawn out to a point
     sl = hp['slant']
     brows = []
@@ -1404,7 +1490,7 @@ def hair2(B, rig, ch, hd):
         face_patch(hd, rig, ch, ch + '_beardbase', beard_field, 0.014, REG['hair'])
         beard = []
         jaw_t = lambda s_: -60 + 22 * (abs(s_) / 80.0) ** 1.3
-        for layer, (dt, nloc, lo, hi, off) in enumerate(((0, 17, 0.24, 0.52, 0.0), (-9, 14, 0.2, 0.42, 0.5))):
+        for layer, (dt, nloc, lo, hi, off) in enumerate(((0, 13, 0.28, 0.36, 0.0), (-10, 10, 0.24, 0.3, 0.5))):
             for i in range(nloc):
                 s0 = -80 + 160 * (i + off) / (nloc - 1 + 2 * off) + J(3)
                 if abs(s0) > 72 and layer:
@@ -1412,15 +1498,29 @@ def hair2(B, rig, ch, hd):
                 r0 = S(jaw_t(s0) + dt + J(5), s0, 0.0)                              # rooted inside the body of the beard, never in a neat row
                 nr = outward(r0)
                 ln = (lo + (hi - lo) * max(0.0, 1 - abs(s0) / 80.0) ** 1.2) * (1 + J(0.22)) * u
-                fork = (1 if s0 >= 0 else -1) * 0.075 * u * (1 - abs(s0) / 80.0)     # the chin locks part into two points
+                fork = 0.0
                 beard.append(([r0, r0 + nr * 0.03 * u + Vector((0, 0, -0.32 * ln)), r0 + nr * 0.04 * u + Vector((fork * 0.5, 0, -0.7 * ln)),
-                               r0 + nr * 0.012 * u + Vector((fork - r0.x * 0.22, 0.03 * u, -ln))], (0.044 + J(0.006)) * u))
+                               r0 + nr * 0.012 * u + Vector((fork - r0.x * 0.22, 0.03 * u, -ln))], (0.085 + J(0.01)) * u))
         for sx in (1, -1):
             for q in range(2):
                 y0 = hd['surf'](sx * 0.025, -0.228, 0.01)
                 beard.append(([W((sx * 0.012, y0 + 0.012, -0.226 - 0.006 * q)), W((sx * 0.085, y0 + 0.012, -0.236 - 0.008 * q)),
-                               W((sx * 0.15, y0 - 0.012, -0.29 - 0.02 * q)), W((sx * (0.175 + 0.012 * q), y0 - 0.04, -0.4 - 0.06 * q))], (0.034 - 0.004 * q) * u))
-        strands(ch + '_beard', beard, REG['hair'], rig, 'head', flat=0.5, flat_dir=outward, profile='wisp')
+                               W((sx * 0.15, y0 - 0.012, -0.29 - 0.02 * q)), W((sx * (0.2 + 0.02 * q), y0 - 0.04, -0.43 - 0.06 * q))], (0.06 - 0.008 * q) * u))
+        strands(ch + '_beard', beard, REG['hair'], rig, 'head', flat=0.6, flat_dir=outward, profile='wisp')
+        # two thick plaits hang from the chin, each bound with a gold band above a loose tuft
+        tufts = []
+        for sx in (1, -1):
+            y0 = hd['surf'](sx * 0.1, -0.44) - 0.03
+            for k in range(6):
+                c = W((sx * (0.17 + 0.012 * k), y0 + 0.01, -0.58 - 0.125 * k))
+                tl = (1 if k % 2 else -1) * 0.62
+                oriented('%s_plait%d%d' % (ch, sx, k), c, ((0.11 - 0.005 * k) * u, 0.095 * u, 0.105 * u),
+                         Vector((1, 0, tl)), Vector((0, 1, 0)), Vector((-tl, 0, 1)), REG['hair'], rig, 'head')
+            cb = W((sx * 0.235, y0 + 0.01, -1.33))
+            ring('%s_band%d' % (ch, sx), cb, (0, 0, 1), 0.085 * u, 0.045 * u, REG['accent'], rig, 'head', segs=12, flat=1.9)
+            for q in (-1, 0, 1):
+                tufts.append(([cb, cb + Vector((q * 0.03 * u, 0, -0.12 * u)), cb + Vector((q * 0.07 * u, 0.01 * u, -0.3 * u))], 0.07 * u))
+        strands(ch + '_tufts', tufts, REG['hair'], rig, 'head', flat=0.8, flat_dir=lambda c: Vector((0, 1, 0)), profile='chunk')
     if ch == 'coach':
         y0 = hd['surf'](0, -0.42)
         strands(ch + '_goatee', [([W((sx * 0.03, y0 + 0.01, -0.4)), W((sx * 0.025, y0 + 0.03, -0.5)), W((sx * 0.01, y0 + 0.02, -0.62))], 0.045 * u) for sx in (1, -1)],
@@ -1566,7 +1666,7 @@ def material(region):
         lit = bw.outputs[0]
     else:
         lit = dot(KEY)
-    tone = math_('ADD', math_('GREATER_THAN', lit, 0.08), math_('GREATER_THAN', lit, 0.6))
+    tone = math_('ADD', math_('GREATER_THAN', lit, 0.14 if K > 1 else 0.08), math_('GREATER_THAN', lit, 0.62))     # big, hard shadow shapes
     dv = N('ShaderNodeVectorMath')
     dv.operation = 'DOT_PRODUCT'
     nt.links.new(geo.outputs['Normal'], dv.inputs[0])
@@ -1671,7 +1771,7 @@ def setup_render(ch):
     ls.select_material_boundary = True
     ls.select_contour = True
     ls.linestyle.color = (0, 0, 0)
-    ls.linestyle.thickness = 3.0 if K == 1 else SS * 1.35
+    ls.linestyle.thickness = 3.0 if K == 1 else SS * 2.3     # a bold brush outline
     ls.linestyle.thickness_position = 'INSIDE'
     ls.linestyle.alpha = 1.0
     if K > 1:
@@ -1683,7 +1783,7 @@ def setup_render(ch):
         fs.use_smoothness = True
         fs.use_suggestive_contours = False
         fs.use_ridges_and_valleys = False
-        fs.crease_angle = math.radians(140)
+        fs.crease_angle = math.radians(150)
         while len(fs.linesets) > 1:
             fs.linesets.remove(fs.linesets[-1])
         l2 = fs.linesets.new('anatomy')
@@ -1699,7 +1799,7 @@ def setup_render(ch):
         l2.linestyle.length_min = 2.5 * K * SS
         l2.linestyle.chaining = 'PLAIN'
         l2.linestyle.color = (0, 0, 0)
-        l2.linestyle.thickness = SS * 0.9
+        l2.linestyle.thickness = SS * 1.15
         l2.linestyle.alpha = 1.0
     cam = bpy.data.cameras.new('cam')
     cam.type = 'ORTHO'
@@ -1720,7 +1820,9 @@ class Poser:
         self.order = [b.name for b in rig.data.bones]   # parents come first
 
     def pose(self, f, hands=None):
-        lean, head, aF0, aF1, aB0, aB1, lF0, lF1, lB0, lB1, dy, dx, mode = f
+        ex = f[13] if len(f) > 13 else {}
+        lean, head, aF0, aF1, aB0, aB1, lF0, lF1, lB0, lB1, dy, dx, mode = f[:13]
+        LA, AA = ex.get('legs', (0.3, 0.2, 0.3, 0.2)), ex.get('arms', (0.34, 0.12, 0.34, 0.12))
         B, rig, R = self.B, self.rig, math.radians
         Xq = lambda a: Quaternion((1, 0, 0), a)
         Zq = lambda a: Quaternion((0, 0, 1), a)
@@ -1743,10 +1845,10 @@ class Poser:
             Dw[lo] = (Q0 @ self.dir[lo]).rotation_difference(d1) @ Q0
             return Dw[lo]
 
-        limb('uarm.R', 'farm.R', aF0, aF1, 1, 0.34, 0.12)
-        limb('uarm.L', 'farm.L', aB0, aB1, -1, 0.34, 0.12)
-        limb('thigh.R', 'shin.R', lF0, lF1, 1, 0.3, 0.2)
-        limb('thigh.L', 'shin.L', lB0, lB1, -1, 0.3, 0.2)
+        limb('uarm.R', 'farm.R', aF0, aF1, 1, AA[0], AA[1])
+        limb('uarm.L', 'farm.L', aB0, aB1, -1, AA[2], AA[3])
+        limb('thigh.R', 'shin.R', lF0, lF1, 1, LA[0], LA[1])
+        limb('thigh.L', 'shin.L', lB0, lB1, -1, LA[2], LA[3])
         tp = 0.5 if mode == 1 else 0.9 if mode == 2 else 0.0
         for sd in ('R', 'L'):
             Dw['foot.' + sd] = Xq(-tp) @ Quaternion()
@@ -2022,3 +2124,5 @@ def closeup(ch, bone, name, yaw=40, span=3.0, size=420, f=None, hands=None, off=
     sc.camera.location, sc.camera.data.ortho_scale = keep[1], keep[2]
     sc.render.resolution_x, sc.render.resolution_y = keep[3], keep[4]
     return name
+
+# style: bold-ink-v3
